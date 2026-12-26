@@ -16,8 +16,6 @@ const options = computed(() => wallets.value.map((w) => ({ text: w.label, value:
 const adapter = computed(() => wallets.value.find((w) => w.id === walletId.value))
 const connected = computed(() => Boolean(address.value))
 
-// Cardano extensions inject window.cardano after first paint, often well after it, so one scan
-// at mount misses them. Rescan a couple of times and leave a button for late installs.
 function rescan() {
   const previous = walletId.value
   wallets.value = availableWallets()
