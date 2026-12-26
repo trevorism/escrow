@@ -4,7 +4,10 @@ import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
 import com.trevorism.model.LockRequest
 import com.trevorism.model.RefundRequest
+import com.trevorism.model.SubmitRequest
+import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
+import com.trevorism.service.TransactionSubmitter
 import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
@@ -22,9 +25,11 @@ import io.swagger.v3.oas.annotations.tags.Tag
 class BountyController {
 
     private final BountyService bountyService
+    private final TransactionSubmitter submitter
 
-    BountyController(BountyService bountyService) {
+    BountyController(BountyService bountyService, TransactionSubmitter submitter) {
         this.bountyService = bountyService
+        this.submitter = submitter
     }
 
     @Tag(name = "Bounty Operations")
@@ -56,5 +61,13 @@ class BountyController {
     @Post(value = "/refund", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
     UnsignedTransaction refund(@Body RefundRequest request) {
         return bountyService.prepareRefund(request)
+    }
+
+    @Tag(name = "Bounty Operations")
+    @Operation(summary = "Assemble a wallet's witness onto a transaction this service prepared, and broadcast it")
+    @Secure(value = Roles.USER, permissions = Permissions.EXECUTE)
+    @Post(value = "/submit", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
+    SubmittedTransaction submit(@Body SubmitRequest request) {
+        return submitter.submit(request)
     }
 }
