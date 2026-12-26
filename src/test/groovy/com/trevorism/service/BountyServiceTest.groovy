@@ -1,0 +1,306 @@
+package com.trevorism.service
+
+import com.bloxbean.cardano.client.address.AddressProvider
+import com.bloxbean.cardano.client.address.Credential
+import com.bloxbean.cardano.client.api.model.Amount
+import com.bloxbean.cardano.client.api.model.Utxo
+import com.bloxbean.cardano.client.common.model.Network
+import com.bloxbean.cardano.client.common.model.Networks
+import com.bloxbean.cardano.client.util.HexUtil
+import com.trevorism.contract.AttestationPayload
+import com.trevorism.contract.BountyCodec
+import com.trevorism.contract.BountyContract
+import com.trevorism.contract.BountyDatum
+import com.trevorism.contract.BountyTransactionBuilder
+import com.trevorism.contract.ClaimContext
+import com.trevorism.contract.RefundContext
+import com.trevorism.model.BountyScript
+import com.trevorism.model.ClaimRequest
+import com.trevorism.model.LockRequest
+import com.trevorism.model.RefundRequest
+import com.trevorism.model.UnsignedTransaction
+import com.trevorism.model.UtxoReference
+import org.junit.jupiter.api.Test
+
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
+class BountyServiceTest {
+
+    static final String FUNDER =
+            "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp"
+    static final String FUNDER_KEY_HASH = "9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e"
+    static final String STRANGER = AddressProvider.getEntAddress(
+            Credential.fromKey("32c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dc"), Networks.preprod()).toBech32()
+    static final String FEED_POLICY = "7ba76b4da463398ce8df18cf9070b236e660583c23c9455e24a97874"
+    static final String FEED_NAME = "testsuite:acceptance"
+    static final String SUBJECT = "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2"
+
+    static final long NOW = 1767139200000L
+    static final long HOUR = 3_600_000L
+    static final BountyContract CONTRACT = new BountyContract()
+
+    static BountyDatum datum(long deadline = NOW + HOUR, long maxStaleness = HOUR) {
+        return new BountyDatum(
+                funderKeyHash: FUNDER_KEY_HASH,
+                feedPolicyId: FEED_POLICY,
+                feedName: FEED_NAME,
+                subjectHex: SUBJECT,
+                required: "pass",
+                deadline: deadline,
+                maxStaleness: maxStaleness)
+    }
+
+    static Utxo bountyUtxo(BountyDatum datum = datum()) {
+        return Utxo.builder()
+                .txHash("aa".repeat(32))
+                .outputIndex(0)
+                .address(CONTRACT.scriptAddress(Networks.preprod()))
+                .amount([Amount.lovelace(BigInteger.valueOf(50_000_000L))])
+                .inlineDatum(HexUtil.encodeHexString(BountyCodec.serialize(BountyCodec.toPlutusData(datum))))
+                .build()
+    }
+
+    static Utxo plainUtxo(String txHash) {
+        return Utxo.builder()
+                .txHash(txHash)
+                .outputIndex(0)
+                .address(FUNDER)
+                .amount([Amount.lovelace(BigInteger.valueOf(10_000_000L))])
+                .build()
+    }
+
+    static UtxoReference reference(String txHash) {
+        return new UtxoReference(txHash: txHash, outputIndex: 0)
+    }
+
+    static AttestationPayload payload(long observedAt = NOW) {
+        return new AttestationPayload(
+                feedId: FEED_NAME,
+                subjectHex: SUBJECT,
+                result: "pass",
+                payeeAddress: FUNDER,
+                observedAt: observedAt,
+                nonceHex: "0102030405060708")
+    }
+
+    static class RecordingBuilder extends BountyTransactionBuilder {
+        ClaimContext claim
+        RefundContext refund
+        BountyDatum locked
+        long lockValidTo
+
+        RecordingBuilder() {
+            super(CONTRACT)
+        }
+
+        @Override
+        String prepareLock(String network, String funderAddress, BigDecimal ada, BountyDatum datum, long validToSlot) {
+            this.locked = datum
+            this.lockValidTo = validToSlot
+            return "lockcbor"
+        }
+
+        @Override
+        String prepareClaim(String network, ClaimContext context) {
+            this.claim = context
+            return "claimcbor"
+        }
+
+        @Override
+        String prepareRefund(String network, RefundContext context) {
+            this.refund = context
+            return "refundcbor"
+        }
+    }
+
+    static class StubResolver extends UtxoResolver {
+        Map<String, Utxo> known = [:]
+
+        @Override
+        Utxo resolve(Network network, String role, UtxoReference reference) {
+            Utxo found = known[reference?.txHash]
+            if (!found) {
+                throw new IllegalArgumentException("No such ${role} utxo on this network: ${reference?.describe()}")
+            }
+            return found
+        }
+    }
+
+    static class FixedClockService extends BountyService {
+        FixedClockService(BountyTransactionBuilder builder, UtxoResolver resolver) {
+            super(CONTRACT, builder, resolver)
+        }
+
+        @Override
+        protected long now() {
+            return NOW
+        }
+    }
+
+    static StubResolver resolverWith(Map<String, Utxo> utxos) {
+        StubResolver resolver = new StubResolver()
+        resolver.known = utxos
+        return resolver
+    }
+
+    @Test
+    void describeReportsTheAddressBountiesAreLockedAt() {
+        BountyService service = new FixedClockService(new RecordingBuilder(), new StubResolver())
+
+        BountyScript script = service.describe("preprod")
+        assertEquals(CONTRACT.scriptAddress(Networks.preprod()), script.address)
+        assertEquals(CONTRACT.scriptHash, script.scriptHash)
+    }
+
+    @Test
+    void lockDerivesTheFunderKeyHashFromTheFunderAddress() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder, new StubResolver())
+
+        UnsignedTransaction unsigned = service.prepareLock(new LockRequest(
+                network: "preprod",
+                funderAddress: FUNDER,
+                ada: 50.0,
+                feedPolicyId: FEED_POLICY,
+                feedName: FEED_NAME,
+                subjectHex: SUBJECT,
+                required: "pass",
+                deadline: System.currentTimeMillis() + HOUR,
+                maxStaleness: HOUR))
+
+        assertEquals("lockcbor", unsigned.cborHex)
+        assertEquals("CARDANO_CBOR", unsigned.signingFormat)
+        assertEquals(FUNDER_KEY_HASH, builder.locked.funderKeyHash)
+    }
+
+    @Test
+    void lockRefusesADeadlineThatHasAlreadyPassed() {
+        BountyService service = new FixedClockService(new RecordingBuilder(), new StubResolver())
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareLock(new LockRequest(
+                    network: "preprod",
+                    funderAddress: FUNDER,
+                    ada: 50.0,
+                    feedPolicyId: FEED_POLICY,
+                    feedName: FEED_NAME,
+                    subjectHex: SUBJECT,
+                    required: "pass",
+                    deadline: System.currentTimeMillis() - HOUR,
+                    maxStaleness: HOUR))
+        }
+    }
+
+    @Test
+    void lockRefusesAnAddressFromAnotherNetwork() {
+        BountyService service = new FixedClockService(new RecordingBuilder(), new StubResolver())
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareLock(new LockRequest(network: "mainnet", funderAddress: FUNDER, ada: 50.0,
+                    deadline: System.currentTimeMillis() + HOUR))
+        }
+    }
+
+    @Test
+    void claimReadsTheDeadlineAndStalenessOffTheBountyRatherThanTheCaller() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder,
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW + 60_000L, HOUR)),
+                              ("bb".repeat(32)): plainUtxo("bb".repeat(32)),
+                              ("cc".repeat(32)): plainUtxo("cc".repeat(32))]))
+
+        service.prepareClaim(new ClaimRequest(
+                network: "preprod",
+                claimantAddress: FUNDER,
+                bountyUtxo: reference("aa".repeat(32)),
+                feedUtxo: reference("bb".repeat(32)),
+                fundingUtxos: [reference("cc".repeat(32))],
+                payload: payload()))
+
+        assertEquals(ValidityWindow.forClaim(Networks.preprod(), NOW, NOW + 60_000L, NOW + HOUR).toSlot,
+                builder.claim.validToSlot)
+        assertEquals(1, builder.claim.fundingUtxos.size())
+    }
+
+    @Test
+    void claimOnAnExpiredBountyIsRefused() {
+        BountyService service = new FixedClockService(new RecordingBuilder(),
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR))]))
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareClaim(new ClaimRequest(
+                    network: "preprod",
+                    claimantAddress: FUNDER,
+                    bountyUtxo: reference("aa".repeat(32)),
+                    feedUtxo: reference("bb".repeat(32)),
+                    fundingUtxos: [reference("cc".repeat(32))],
+                    payload: payload()))
+        }
+    }
+
+    @Test
+    void claimOnSomethingThatIsNotABountyIsRefused() {
+        BountyService service = new FixedClockService(new RecordingBuilder(),
+                resolverWith([("aa".repeat(32)): plainUtxo("aa".repeat(32))]))
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(new ClaimRequest(
+                    network: "preprod",
+                    claimantAddress: FUNDER,
+                    bountyUtxo: reference("aa".repeat(32)),
+                    feedUtxo: reference("bb".repeat(32)),
+                    fundingUtxos: [reference("cc".repeat(32))],
+                    payload: payload()))
+        }
+        assertTrue(thrown.message.contains("no inline datum"), thrown.message)
+    }
+
+    @Test
+    void refundBuildsAWindowThatStartsAfterTheDeadline() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder,
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR))]))
+
+        UnsignedTransaction unsigned = service.prepareRefund(new RefundRequest(
+                network: "preprod", funderAddress: FUNDER, bountyUtxo: reference("aa".repeat(32))))
+
+        assertEquals("refundcbor", unsigned.cborHex)
+        assertEquals(ValidityWindow.forRefund(Networks.preprod(), NOW, NOW - HOUR).fromSlot,
+                builder.refund.validFromSlot)
+    }
+
+    @Test
+    void refundByAnyoneButTheFunderIsRefused() {
+        BountyService service = new FixedClockService(new RecordingBuilder(),
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR))]))
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareRefund(new RefundRequest(
+                    network: "preprod", funderAddress: STRANGER, bountyUtxo: reference("aa".repeat(32))))
+        }
+        assertTrue(thrown.message.contains("Only the funder"), thrown.message)
+    }
+
+    @Test
+    void refundBeforeTheDeadlineIsRefused() {
+        BountyService service = new FixedClockService(new RecordingBuilder(),
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW + HOUR, HOUR))]))
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareRefund(new RefundRequest(
+                    network: "preprod", funderAddress: FUNDER, bountyUtxo: reference("aa".repeat(32))))
+        }
+    }
+
+    @Test
+    void anUnknownUtxoIsRefused() {
+        BountyService service = new FixedClockService(new RecordingBuilder(), new StubResolver())
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareRefund(new RefundRequest(
+                    network: "preprod", funderAddress: FUNDER, bountyUtxo: reference("dd".repeat(32))))
+        }
+    }
+}

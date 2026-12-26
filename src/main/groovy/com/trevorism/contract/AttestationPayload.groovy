@@ -1,7 +1,9 @@
 package com.trevorism.contract
 
 import groovy.transform.TypeChecked
+import io.micronaut.core.annotation.Introspected
 
+@Introspected
 @TypeChecked
 class AttestationPayload {
 
