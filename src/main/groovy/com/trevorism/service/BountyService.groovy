@@ -1,0 +1,123 @@
+package com.trevorism.service
+
+import com.bloxbean.cardano.client.address.Address
+import com.bloxbean.cardano.client.address.Credential
+import com.bloxbean.cardano.client.api.model.Utxo
+import com.bloxbean.cardano.client.common.model.Network
+import com.bloxbean.cardano.client.util.HexUtil
+import com.trevorism.contract.BountyCodec
+import com.trevorism.contract.BountyContract
+import com.trevorism.contract.BountyDatum
+import com.trevorism.contract.BountyTransactionBuilder
+import com.trevorism.contract.CardanoNetwork
+import com.trevorism.contract.ClaimContext
+import com.trevorism.contract.RefundContext
+import com.trevorism.model.BountyScript
+import com.trevorism.model.ClaimRequest
+import com.trevorism.model.LockRequest
+import com.trevorism.model.RefundRequest
+import com.trevorism.model.UnsignedTransaction
+import groovy.transform.TypeChecked
+import jakarta.inject.Singleton
+
+@Singleton
+@TypeChecked
+class BountyService {
+
+    static final String SIGN_AND_SUBMIT =
+            "Sign this CBOR with your wallet and submit it to the network; the service never holds a key"
+
+    private final BountyContract contract
+    private final BountyTransactionBuilder builder
+    private final UtxoResolver resolver
+
+    BountyService(BountyContract contract, BountyTransactionBuilder builder, UtxoResolver resolver) {
+        this.contract = contract
+        this.builder = builder
+        this.resolver = resolver
+    }
+
+    BountyScript describe(String networkName) {
+        Network network = CardanoNetwork.resolve(networkName)
+        return new BountyScript(networkName, contract.scriptAddress(network), contract.scriptHash)
+    }
+
+    UnsignedTransaction prepareLock(LockRequest request) {
+        Network network = CardanoNetwork.resolve(request.network)
+        CardanoNetwork.requireAddressOn("funder", request.funderAddress, network)
+        BountyDatum datum = new BountyDatum(
+                funderKeyHash: paymentKeyHashOf(request.funderAddress),
+                feedPolicyId: request.feedPolicyId,
+                feedName: request.feedName,
+                subjectHex: request.subjectHex,
+                required: request.required,
+                deadline: request.deadline,
+                maxStaleness: request.maxStaleness)
+        requireFutureDeadline(request.deadline)
+        ValidityWindow window = ValidityWindow.forLock(network, now())
+        String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot)
+        return unsigned(cbor, request.network)
+    }
+
+    UnsignedTransaction prepareClaim(ClaimRequest request) {
+        Network network = CardanoNetwork.resolve(request.network)
+        Utxo bountyUtxo = resolver.resolve(network, "bounty", request.bountyUtxo)
+        BountyDatum datum = BountyCodec.fromUtxo(bountyUtxo)
+        ValidityWindow window = ValidityWindow.forClaim(network, now(), datum.deadline,
+                request.payload.observedAt + datum.maxStaleness)
+
+        ClaimContext context = new ClaimContext(
+                bountyUtxo: bountyUtxo,
+                feedUtxo: resolver.resolve(network, "feed", request.feedUtxo),
+                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
+                payload: request.payload,
+                claimantAddress: request.claimantAddress,
+                validFromSlot: window.fromSlot,
+                validToSlot: window.toSlot)
+        return unsigned(builder.prepareClaim(request.network, context), request.network)
+    }
+
+    UnsignedTransaction prepareRefund(RefundRequest request) {
+        Network network = CardanoNetwork.resolve(request.network)
+        CardanoNetwork.requireAddressOn("funder", request.funderAddress, network)
+        Utxo bountyUtxo = resolver.resolve(network, "bounty", request.bountyUtxo)
+        BountyDatum datum = BountyCodec.fromUtxo(bountyUtxo)
+        requireFunder(datum, request.funderAddress)
+        ValidityWindow window = ValidityWindow.forRefund(network, now(), datum.deadline)
+
+        RefundContext context = new RefundContext(
+                bountyUtxo: bountyUtxo,
+                funderAddress: request.funderAddress,
+                validFromSlot: window.fromSlot,
+                validToSlot: window.toSlot)
+        return unsigned(builder.prepareRefund(request.network, context), request.network)
+    }
+
+    static void requireFunder(BountyDatum datum, String funderAddress) {
+        String credential = paymentKeyHashOf(funderAddress)
+        if (credential != datum.funderKeyHash) {
+            throw new IllegalArgumentException(
+                    "Only the funder can reclaim this bounty; it was locked by ${datum.funderKeyHash} but this address pays to ${credential}")
+        }
+    }
+
+    static void requireFutureDeadline(long deadline) {
+        if (deadline <= System.currentTimeMillis()) {
+            throw new IllegalArgumentException("A bounty deadline must be in the future, so that it can be claimed at all")
+        }
+    }
+
+    static String paymentKeyHashOf(String address) {
+        Credential credential = new Address(address).paymentCredential
+                .orElseThrow { new IllegalArgumentException("This address has no payment credential: ${address}") }
+        return HexUtil.encodeHexString(credential.bytes)
+    }
+
+    protected long now() {
+        return System.currentTimeMillis()
+    }
+
+    private static UnsignedTransaction unsigned(String cborHex, String network) {
+        return new UnsignedTransaction(cborHex, network, SIGN_AND_SUBMIT)
+    }
+}

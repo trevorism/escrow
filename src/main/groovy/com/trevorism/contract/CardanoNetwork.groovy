@@ -1,0 +1,54 @@
+package com.trevorism.contract
+
+import com.bloxbean.cardano.client.backend.koios.Constants
+import com.bloxbean.cardano.client.common.model.Network
+import com.bloxbean.cardano.client.common.model.Networks
+import groovy.transform.TypeChecked
+import scalus.cardano.ledger.SlotConfig
+
+@TypeChecked
+class CardanoNetwork {
+
+    static Network resolve(String networkName) {
+        switch (networkName?.toLowerCase()) {
+            case "mainnet": return Networks.mainnet()
+            case "preview": return Networks.preview()
+            case "preprod": return Networks.preprod()
+            default: throw new IllegalArgumentException("Unknown Cardano network: ${networkName}")
+        }
+    }
+
+    static boolean isMainnet(Network network) {
+        return network.networkId == Networks.mainnet().networkId
+    }
+
+    static boolean isPreview(Network network) {
+        return !isMainnet(network) && network.protocolMagic == Networks.preview().protocolMagic
+    }
+
+    static SlotConfig slotConfig(Network network) {
+        if (isMainnet(network)) {
+            return SlotConfig.mainnet()
+        }
+        return isPreview(network) ? SlotConfig.preview() : SlotConfig.preprod()
+    }
+
+    static String koiosUrl(Network network) {
+        if (isMainnet(network)) {
+            return Constants.KOIOS_MAINNET_URL
+        }
+        return isPreview(network) ? Constants.KOIOS_PREVIEW_URL : Constants.KOIOS_PREPROD_URL
+    }
+
+    static void requireAddressOn(String role, String address, Network network) {
+        if (!address) {
+            throw new IllegalArgumentException("A ${role} address is required")
+        }
+        if (isMainnet(network) && !address.startsWith("addr1")) {
+            throw new IllegalArgumentException("Expected a mainnet ${role} address (addr1...) but got: ${address}")
+        }
+        if (!isMainnet(network) && !address.startsWith("addr_test")) {
+            throw new IllegalArgumentException("Expected a testnet ${role} address (addr_test...) but got: ${address}")
+        }
+    }
+}

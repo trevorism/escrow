@@ -1,9 +1,11 @@
 package com.trevorism.contract
 
+import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.util.HexUtil
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
 class BountyCodecTest {
@@ -74,5 +76,32 @@ class BountyCodecTest {
     void redeemersUseDistinctConstructors() {
         assertTrue(hex(BountyCodec.claimRedeemer(payload())).startsWith("D879"))
         assertTrue(hex(BountyCodec.refundRedeemer()).startsWith("D87A"))
+    }
+
+    @Test
+    void deserializeReadsBackWhatAikenWouldHaveWritten() {
+        BountyDatum read = BountyCodec.deserialize(HexUtil.decodeHexString(AIKEN_DATUM_CBOR))
+
+        assertEquals(FUNDER, read.funderKeyHash)
+        assertEquals(FEED_POLICY, read.feedPolicyId)
+        assertEquals("testsuite:acceptance", read.feedName)
+        assertEquals("1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2", read.subjectHex)
+        assertEquals("pass", read.required)
+        assertEquals(1767225600000L, read.deadline)
+        assertEquals(3600000L, read.maxStaleness)
+    }
+
+    @Test
+    void deserializeRefusesARedeemerInPlaceOfADatum() {
+        assertThrows(IllegalArgumentException) {
+            BountyCodec.deserialize(HexUtil.decodeHexString(AIKEN_REFUND_CBOR))
+        }
+    }
+
+    @Test
+    void fromUtxoRefusesAnOutputWithoutAnInlineDatum() {
+        assertThrows(IllegalArgumentException) {
+            BountyCodec.fromUtxo(Utxo.builder().txHash("aa".repeat(32)).outputIndex(0).build())
+        }
     }
 }
