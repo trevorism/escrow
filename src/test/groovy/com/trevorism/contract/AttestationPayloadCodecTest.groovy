@@ -1,0 +1,70 @@
+package com.trevorism.contract
+
+import com.bloxbean.cardano.client.util.HexUtil
+import org.junit.jupiter.api.Test
+
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertThrows
+
+class AttestationPayloadCodecTest {
+
+    static final String DELEGATED_ADDRESS =
+            "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp"
+
+    static final String ENTERPRISE_ADDRESS =
+            "addr_test1vz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzerspjrlsz"
+
+    static final String STAKE_ADDRESS =
+            "stake_test1uqevw2xnsc0pvn9t9r9c7qryfqfeerchgrlm3ea2nefr9hqp8n5xl"
+
+    static final String AIKEN_CBOR =
+            "D8799F547465737473756974653A616363657074616E6365541F0C2A9B3D4E5F60718293A4B5C6D7E8F9A0B1C244706173" +
+            "73D8799FD8799F581C9493315CD92EB5D8C4304E67B7E16AE36D61D34502694657811A2C8EFFD8799FD8799FD8799F581C" +
+            "32C728D3861E164CAB28CB8F006448139C8F1740FFB8E7AA9E5232DCFFFFFFFF1B0000019B71B44C00480102030405060708FF"
+
+    static final String AIKEN_CLAIM_HASH =
+            "2721CA3192AEA9FC55FB7F0C0EC40E64945626521EF26DB91293DCA95B82D015"
+
+    private static AttestationPayload payload() {
+        return new AttestationPayload(
+                feedId: "testsuite:acceptance",
+                subjectHex: "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
+                result: "pass",
+                payeeAddress: DELEGATED_ADDRESS,
+                observedAt: 1767139200000L,
+                nonceHex: "0102030405060708")
+    }
+
+    @Test
+    void serializeMatchesAikenEncoding() {
+        String actual = HexUtil.encodeHexString(AttestationPayloadCodec.serialize(payload())).toUpperCase()
+        assertEquals(AIKEN_CBOR, actual)
+    }
+
+    @Test
+    void claimHashMatchesAiken() {
+        assertEquals(AIKEN_CLAIM_HASH, AttestationPayloadCodec.claimHash(payload()).toUpperCase())
+    }
+
+    @Test
+    void claimHashChangesWhenPayeeChanges() {
+        AttestationPayload tampered = payload()
+        tampered.payeeAddress = ENTERPRISE_ADDRESS
+        assertEquals(false, AttestationPayloadCodec.claimHash(tampered).equalsIgnoreCase(AIKEN_CLAIM_HASH))
+    }
+
+    @Test
+    void enterpriseAddressEncodesNoStakeCredential() {
+        AttestationPayload enterprise = payload()
+        enterprise.payeeAddress = ENTERPRISE_ADDRESS
+        String encoded = HexUtil.encodeHexString(AttestationPayloadCodec.serialize(enterprise)).toUpperCase()
+        assertEquals(true, encoded.contains("D87A80"))
+    }
+
+    @Test
+    void rejectsAddressWithoutPaymentCredential() {
+        AttestationPayload broken = payload()
+        broken.payeeAddress = STAKE_ADDRESS
+        assertThrows(Exception) { AttestationPayloadCodec.serialize(broken) }
+    }
+}
