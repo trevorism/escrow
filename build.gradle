@@ -64,6 +64,7 @@ dependencies {
     runtimeOnly("ch.qos.logback:logback-classic")
 
     implementation 'com.bloxbean.cardano:cardano-client-lib:0.7.3'
+    implementation 'com.bloxbean.cardano:cardano-client-backend-koios:0.7.3'
 
     testImplementation 'com.trevorism:test-result-events:0.3.0'
     acceptanceImplementation 'io.cucumber:cucumber-groovy:6.10.4'
