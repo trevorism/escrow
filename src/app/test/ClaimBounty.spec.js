@@ -1,0 +1,88 @@
+import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { mount, flushPromises } from '@vue/test-utils'
+import ClaimBounty from '../src/components/ClaimBounty.vue'
+import { prepareClaim, signAndSubmit } from '../src/bounties'
+
+vi.mock('../src/bounties', async (importOriginal) => {
+  const actual = await importOriginal()
+  return { ...actual, prepareClaim: vi.fn(), signAndSubmit: vi.fn() }
+})
+
+const stubs = {
+  'va-card': { template: '<div><slot /></div>' },
+  'va-card-title': { template: '<div><slot /></div>' },
+  'va-card-content': { template: '<div><slot /></div>' },
+  'va-input': { template: '<input />', props: ['modelValue'] },
+  'va-button': { template: '<button><slot /></button>' },
+  'va-alert': { template: '<div class="alert"><slot /></div>' }
+}
+
+const ATTESTATION = JSON.stringify({
+  feedId: 'testsuite:acceptance',
+  subjectHex: '1f0c2a9b',
+  result: 'pass',
+  payeeAddress: 'addr_test1payee',
+  observedAt: 1767139200000,
+  nonceHex: '0102030405060708'
+})
+
+function mountForm() {
+  return mount(ClaimBounty, {
+    props: { adapter: { sign: vi.fn() }, address: 'addr_test1claimant', network: 'preprod' },
+    global: { stubs }
+  })
+}
+
+beforeEach(() => {
+  prepareClaim.mockReset()
+  signAndSubmit.mockReset()
+})
+
+describe('ClaimBounty', () => {
+  it('sends the two utxo references and the attestation, and no funding', async () => {
+    prepareClaim.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
+    const wrapper = mountForm()
+    wrapper.vm.bountyTxHash = 'aa'
+    wrapper.vm.bountyIndex = 0
+    wrapper.vm.feedTxHash = 'bb'
+    wrapper.vm.feedIndex = 1
+    wrapper.vm.payloadJson = ATTESTATION
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    const request = prepareClaim.mock.calls[0][0]
+    expect(request.bountyUtxo).toEqual({ txHash: 'aa', outputIndex: 0 })
+    expect(request.feedUtxo).toEqual({ txHash: 'bb', outputIndex: 1 })
+    expect(request.payload.feedId).toBe('testsuite:acceptance')
+    expect(request.fundingUtxos).toBeUndefined()
+    expect(wrapper.text()).toContain('tx1')
+  })
+
+  it('refuses an attestation that is not json', async () => {
+    const wrapper = mountForm()
+    wrapper.vm.payloadJson = 'pass please'
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(prepareClaim).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('must be the JSON the oracle published')
+  })
+
+  it('refuses an attestation missing the fields the validator compares', async () => {
+    const wrapper = mountForm()
+    wrapper.vm.payloadJson = JSON.stringify({ result: 'pass' })
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(prepareClaim).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('missing a feedId or an observedAt')
+  })
+
+  it('says the reward goes to the payee rather than the submitter', () => {
+    expect(mountForm().text()).toContain('payee named in the attestation')
+  })
+})
