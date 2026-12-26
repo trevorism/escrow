@@ -1,0 +1,352 @@
+use aiken/cbor
+use aiken/collection/list
+use aiken/crypto.{VerificationKeyHash, blake2b_256}
+use aiken/interval
+use cardano/address.{Address, Script, VerificationKey}
+use cardano/assets.{AssetName, PolicyId, lovelace_of, quantity_of}
+use cardano/transaction.{
+  InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, find_input,
+}
+use trevorism/bounty.{
+  AttestationDatum, AttestationPayload, BountyDatum, BountyRedeemer, Claim,
+  Refund, earliest_time, latest_time, payload_matches, satisfies,
+}
+
+fn feed_reference(
+  reference_inputs: List<Input>,
+  bounty: BountyDatum,
+) -> AttestationDatum {
+  expect Some(feed) = list.find(
+    reference_inputs,
+    fn(input) {
+      quantity_of(input.output.value, bounty.feed_policy, bounty.feed_name) == 1
+    },
+  )
+  expect InlineDatum(raw) = feed.output.datum
+  expect attestation: AttestationDatum = raw
+  attestation
+}
+
+fn paid_to(outputs: List<Output>, recipient: Address) -> Int {
+  list.reduce(
+    outputs,
+    0,
+    fn(total, output) {
+      if output.address == recipient {
+        total + lovelace_of(output.value)
+      } else {
+        total
+      }
+    },
+  )
+}
+
+validator bounty_escrow {
+  spend(
+    datum: Option<BountyDatum>,
+    redeemer: BountyRedeemer,
+    own_ref: OutputReference,
+    self: Transaction,
+  ) {
+    expect Some(bounty) = datum
+    expect Some(own_input) = find_input(self.inputs, own_ref)
+    let own_address = own_input.output.address
+
+    expect [_only_one] = list.filter(
+      self.inputs,
+      fn(input) { input.output.address == own_address },
+    )
+
+    let locked = lovelace_of(own_input.output.value)
+
+    when redeemer is {
+      Claim { payload } -> {
+        let attestation = feed_reference(self.reference_inputs, bounty)
+        let now = latest_time(self.validity_range)
+
+        and {
+          payload_matches(payload, attestation),
+          satisfies(payload, bounty),
+          now <= bounty.deadline,
+          attestation.observed_at + bounty.max_staleness >= now,
+          paid_to(self.outputs, payload.payee) >= locked,
+        }
+      }
+
+      Refund -> and {
+          list.has(self.extra_signatories, bounty.funder),
+          earliest_time(self.validity_range) > bounty.deadline,
+        }
+    }
+  }
+
+  else(_) {
+    fail
+  }
+}
+
+const funder: VerificationKeyHash = #"a1a1"
+
+const feed_policy: PolicyId = #"b2b2"
+
+const feed_name: AssetName = "testsuite:acceptance"
+
+const commit: ByteArray = #"deadbeef"
+
+const escrow_address: Address =
+  Address { payment_credential: Script(#"c3c3"), stake_credential: None }
+
+const payee_address: Address =
+  Address {
+    payment_credential: VerificationKey(#"e5e5"),
+    stake_credential: None,
+  }
+
+const feed_address: Address =
+  Address { payment_credential: Script(#"f6f6"), stake_credential: None }
+
+const own_ref: OutputReference =
+  OutputReference { transaction_id: #"d4d4", output_index: 0 }
+
+const reward: Int = 50_000_000
+
+fn base_bounty() -> BountyDatum {
+  BountyDatum {
+    funder,
+    feed_policy,
+    feed_name,
+    subject: commit,
+    required: "pass",
+    deadline: 10_000,
+    max_staleness: 2_000,
+  }
+}
+
+fn base_payload() -> AttestationPayload {
+  AttestationPayload {
+    feed_id: feed_name,
+    subject: commit,
+    result: "pass",
+    payee: payee_address,
+    observed_at: 5_000,
+    nonce: #"01",
+  }
+}
+
+fn attestation_for(payload: AttestationPayload) -> AttestationDatum {
+  AttestationDatum {
+    feed_id: payload.feed_id,
+    subject: payload.subject,
+    claim_hash: blake2b_256(cbor.serialise(payload)),
+    observed_at: payload.observed_at,
+    sequence: 1,
+  }
+}
+
+fn escrow_input(index: Int) -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"d4d4",
+      output_index: index,
+    },
+    output: Output {
+      address: escrow_address,
+      value: assets.from_lovelace(reward),
+      datum: InlineDatum(base_bounty()),
+      reference_script: None,
+    },
+  }
+}
+
+fn feed_input(attestation: AttestationDatum, qty: Int) -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"aaaa",
+      output_index: 0,
+    },
+    output: Output {
+      address: feed_address,
+      value: assets.from_lovelace(2_000_000)
+        |> assets.add(feed_policy, feed_name, qty),
+      datum: InlineDatum(attestation),
+      reference_script: None,
+    },
+  }
+}
+
+fn payment(recipient: Address, amount: Int) -> Output {
+  Output {
+    address: recipient,
+    value: assets.from_lovelace(amount),
+    datum: NoDatum,
+    reference_script: None,
+  }
+}
+
+fn claim_tx(
+  attestation: AttestationDatum,
+  outputs: List<Output>,
+  now: Int,
+) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [escrow_input(0)],
+    reference_inputs: [feed_input(attestation, 1)],
+    outputs,
+    validity_range: interval.between(now - 100, now),
+  }
+}
+
+fn call(redeemer: BountyRedeemer, tx: Transaction) -> Bool {
+  bounty_escrow.spend(Some(base_bounty()), redeemer, own_ref, tx)
+}
+
+fn claim_with(
+  payload: AttestationPayload,
+  attestation: AttestationDatum,
+) -> Bool {
+  call(
+    Claim { payload },
+    claim_tx(attestation, [payment(payee_address, reward)], 6_000),
+  )
+}
+
+test claim_succeeds() {
+  let payload = base_payload()
+  claim_with(payload, attestation_for(payload))
+}
+
+test claim_rejects_failing_result() {
+  let payload = AttestationPayload { ..base_payload(), result: "fail" }
+  !claim_with(payload, attestation_for(payload))
+}
+
+test claim_rejects_wrong_subject() {
+  let payload = AttestationPayload { ..base_payload(), subject: #"cafe" }
+  !claim_with(payload, attestation_for(payload))
+}
+
+test claim_rejects_tampered_payee() {
+  let genuine = base_payload()
+  let tampered = AttestationPayload {
+    ..genuine,
+    payee: Address {
+      payment_credential: VerificationKey(#"bad0"),
+      stake_credential: None,
+    },
+  }
+  !call(
+    Claim { payload: tampered },
+    claim_tx(
+      attestation_for(genuine),
+      [
+        payment(
+          Address {
+            payment_credential: VerificationKey(#"bad0"),
+            stake_credential: None,
+          },
+          reward,
+        ),
+      ],
+      6_000,
+    ),
+  )
+}
+
+test claim_rejects_stale_attestation() {
+  let payload = AttestationPayload { ..base_payload(), observed_at: 1 }
+  let stale = AttestationDatum { ..attestation_for(payload), observed_at: 1 }
+  let bounty_now = 9_000
+  !call(
+    Claim { payload },
+    claim_tx(stale, [payment(payee_address, reward)], bounty_now),
+  )
+}
+
+test claim_rejects_after_deadline() {
+  let payload = base_payload()
+  !call(
+    Claim { payload },
+    claim_tx(attestation_for(payload), [payment(payee_address, reward)], 20_000),
+  )
+}
+
+test claim_rejects_underpayment() {
+  let payload = base_payload()
+  !call(
+    Claim { payload },
+    claim_tx(
+      attestation_for(payload),
+      [payment(payee_address, reward - 1)],
+      6_000,
+    ),
+  )
+}
+
+test claim_rejects_payment_to_other_address() {
+  let payload = base_payload()
+  !call(
+    Claim { payload },
+    claim_tx(
+      attestation_for(payload),
+      [
+        payment(
+          Address {
+            payment_credential: VerificationKey(#"bad0"),
+            stake_credential: None,
+          },
+          reward,
+        ),
+      ],
+      6_000,
+    ),
+  )
+}
+
+test claim_rejects_two_script_inputs() fail {
+  let payload = base_payload()
+  let tx = Transaction {
+    ..claim_tx(
+      attestation_for(payload),
+      [payment(payee_address, reward * 2)],
+      6_000,
+    ),
+    inputs: [escrow_input(0), escrow_input(1)],
+  }
+  call(Claim { payload }, tx)
+}
+
+test claim_rejects_missing_feed_reference() fail {
+  let payload = base_payload()
+  let tx = Transaction {
+    ..claim_tx(
+      attestation_for(payload),
+      [payment(payee_address, reward)],
+      6_000,
+    ),
+    reference_inputs: [feed_input(attestation_for(payload), 0)],
+  }
+  call(Claim { payload }, tx)
+}
+
+fn refund_tx(now: Int, signatories: List<VerificationKeyHash>) -> Transaction {
+  Transaction {
+    ..transaction.placeholder,
+    inputs: [escrow_input(0)],
+    outputs: [payment(payee_address, reward)],
+    extra_signatories: signatories,
+    validity_range: interval.between(now, now + 100),
+  }
+}
+
+test refund_succeeds_after_deadline() {
+  call(Refund, refund_tx(20_000, [funder]))
+}
+
+test refund_rejects_before_deadline() {
+  !call(Refund, refund_tx(5_000, [funder]))
+}
+
+test refund_rejects_unsigned() {
+  !call(Refund, refund_tx(20_000, []))
+}
