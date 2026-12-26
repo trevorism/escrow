@@ -1,8 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { availableWallets, cip30AddressToBech32 } from '../src/wallets'
 
-// The payment credential of the test address used throughout the backend suites, as a testnet
-// enterprise address: header 0x60 (enterprise, testnet) followed by the 28 byte key hash.
 const ENTERPRISE_TESTNET_HEX = '609493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e'
 const ENTERPRISE_MAINNET_HEX = '619493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e'
 

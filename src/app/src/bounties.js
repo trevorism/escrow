@@ -21,8 +21,6 @@ export function submit(request) {
   return post('/api/bounty/submit', request)
 }
 
-// The wallet signs the body we prepared and returns a witness set; the service puts the two back
-// together and broadcasts, so the browser never has to touch CBOR.
 export async function signAndSubmit(adapter, network, preparedCborHex) {
   const witnessHex = await adapter.sign(preparedCborHex)
   return await submit({ network, preparedCborHex, witnessHex })
@@ -33,7 +31,6 @@ async function post(path, request) {
   return data
 }
 
-// Our handlers answer with { message }; anything else is a transport failure and keeps its own text.
 export function reasonFor(error) {
   return error?.response?.data?.message || error?.message || String(error)
 }

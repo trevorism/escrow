@@ -41,8 +41,6 @@ describe('WalletConnect', () => {
     expect(wrapper.text()).toContain('No Cardano wallet found')
   })
 
-  // @vue/test-utils flushes with a real setTimeout, so fake timers only go on for the one
-  // test that needs to fast forward the rescan, and come back off before anything is awaited.
   it('picks up a wallet that injects itself after the first paint', async () => {
     vi.useFakeTimers()
     const wrapper = mount(WalletConnect, { global: { stubs } })

@@ -7,8 +7,6 @@ function hexToBytes(hex) {
   return out
 }
 
-// CIP-30 hands back addresses as hex, sometimes still wrapped in a CBOR bytestring header. The API
-// wants bech32, and the header's low nibble says which network the address belongs to.
 export function cip30AddressToBech32(hex) {
   let bytes = hexToBytes(hex)
   if (bytes.length > 2 && bytes[0] === 0x58) bytes = bytes.slice(2)
@@ -16,8 +14,6 @@ export function cip30AddressToBech32(hex) {
   return bech32.encode(prefix, bech32.toWords(bytes), 1000)
 }
 
-// Every CIP-30 wallet injects itself into window.cardano, so discovery is generic: Lace, Eternl,
-// Nami, Typhon, Yoroi and anything else following the standard show up without being named here.
 export function availableWallets() {
   const cardano = typeof window !== 'undefined' && window.cardano ? window.cardano : {}
   return Object.keys(cardano)
