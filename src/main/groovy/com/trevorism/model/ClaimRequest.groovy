@@ -14,7 +14,7 @@ class ClaimRequest {
     String claimantAddress
     @Schema(description = "The locked bounty being claimed")
     UtxoReference bountyUtxo
-    @Schema(description = "The oracle output holding the feed token, read as a reference input")
+    @Schema(description = "The oracle output holding the feed token, read as a reference input; left out, the service finds whoever holds the bounty's feed token")
     UtxoReference feedUtxo
     @Schema(description = "Claimant inputs that cover the fee; left out, the service picks them from the claimant address. The reward itself must reach the payee untouched")
     List<UtxoReference> fundingUtxos

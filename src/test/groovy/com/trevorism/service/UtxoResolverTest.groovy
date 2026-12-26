@@ -1,6 +1,7 @@
 package com.trevorism.service
 
 import com.bloxbean.cardano.client.api.model.Amount
+import com.bloxbean.cardano.client.backend.model.AssetAddress
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.common.model.Networks
@@ -37,11 +38,24 @@ class UtxoResolverTest {
 
     static class StubbedResolver extends UtxoResolver {
         List<Utxo> available = []
+        List<AssetAddress> holders = []
 
         @Override
         protected List<Utxo> utxosAt(Network network, String address) {
             return available
         }
+
+        @Override
+        protected List<AssetAddress> holdersOf(Network network, String unit) {
+            return holders
+        }
+    }
+
+    static AssetAddress holder(String address, String quantity) {
+        AssetAddress assetAddress = new AssetAddress()
+        assetAddress.address = address
+        assetAddress.quantity = quantity
+        return assetAddress
     }
 
     static UtxoResolver holding(List<Utxo> available) {
@@ -109,6 +123,35 @@ class UtxoResolverTest {
         }
         assertTrue(thrown.message.contains("5000000"),
                 "ten dust outputs do add up, but a transaction stuffed with inputs is not the answer")
+    }
+
+    @Test
+    void theFeedIsFoundByFollowingItsTokenToTheOutputHoldingIt() {
+        StubbedResolver resolver = new StubbedResolver()
+        resolver.holders = [holder(OWNER, "1")]
+        resolver.available = [ada("aa", 5_000_000L), withToken("bb", 2_000_000L)]
+
+        assertEquals("bb".repeat(32), resolver.findHolderOf(PREPROD, TOKEN).txHash)
+    }
+
+    @Test
+    void aFeedNobodyHoldsIsReportedAsNeverOpenedOrRetired() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            new StubbedResolver().findHolderOf(PREPROD, TOKEN)
+        }
+        assertTrue(thrown.message.contains("never been opened or has been retired"), thrown.message)
+    }
+
+    @Test
+    void anIndexThatPointsAtAnAddressWithoutTheTokenIsNotTreatedAsTheCallersFault() {
+        StubbedResolver resolver = new StubbedResolver()
+        resolver.holders = [holder(OWNER, "1")]
+        resolver.available = [ada("aa", 5_000_000L)]
+
+        IllegalStateException thrown = assertThrows(IllegalStateException) {
+            resolver.findHolderOf(PREPROD, TOKEN)
+        }
+        assertTrue(thrown.message.contains("chain index is behind"), thrown.message)
     }
 
     @Test

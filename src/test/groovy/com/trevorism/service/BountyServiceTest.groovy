@@ -129,6 +129,15 @@ class BountyServiceTest {
         }
 
         @Override
+        Utxo findHolderOf(Network network, String unit) {
+            Utxo found = known[unit]
+            if (!found) {
+                throw new IllegalArgumentException("Nothing on this network holds ${unit}")
+            }
+            return found
+        }
+
+        @Override
         List<Utxo> selectFunding(Network network, String address, BigInteger target = FUNDING_TARGET_LOVELACE) {
             if (!selectable) {
                 throw new IllegalArgumentException("This address cannot cover the fee and collateral: ${address}")
@@ -231,6 +240,47 @@ class BountyServiceTest {
         assertEquals(ValidityWindow.forClaim(Networks.preprod(), NOW, NOW + 60_000L, NOW + HOUR).toSlot,
                 builder.claim.validToSlot)
         assertEquals(1, builder.claim.fundingUtxos.size())
+    }
+
+    @Test
+    void aClaimWithNoFeedNamedFollowsTheBountysOwnFeedToken() {
+        RecordingBuilder builder = new RecordingBuilder()
+        String unit = BountyService.feedUnitOf(datum())
+        StubResolver resolver = resolverWith([
+                ("aa".repeat(32)): bountyUtxo(),
+                (unit)           : plainUtxo("bb".repeat(32))])
+        resolver.selectable = [plainUtxo("cc".repeat(32))]
+        BountyService service = new FixedClockService(builder, resolver)
+
+        service.prepareClaim(new ClaimRequest(
+                network: "preprod",
+                claimantAddress: FUNDER,
+                bountyUtxo: reference("aa".repeat(32)),
+                payload: payload()))
+
+        assertEquals("bb".repeat(32), builder.claim.feedUtxo.txHash)
+    }
+
+    @Test
+    void aClaimAgainstAFeedNobodyHoldsIsRefused() {
+        StubResolver resolver = resolverWith([("aa".repeat(32)): bountyUtxo()])
+        resolver.selectable = [plainUtxo("cc".repeat(32))]
+        BountyService service = new FixedClockService(new RecordingBuilder(), resolver)
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(new ClaimRequest(
+                    network: "preprod",
+                    claimantAddress: FUNDER,
+                    bountyUtxo: reference("aa".repeat(32)),
+                    payload: payload()))
+        }
+        assertTrue(thrown.message.contains("Nothing on this network holds"), thrown.message)
+    }
+
+    @Test
+    void theFeedUnitIsThePolicyFollowedByTheFeedNameInHex() {
+        assertEquals(FEED_POLICY + "7465737473756974653a616363657074616e6365",
+                BountyService.feedUnitOf(datum()))
     }
 
     @Test

@@ -19,6 +19,8 @@ import com.trevorism.model.RefundRequest
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.model.UtxoReference
 import groovy.transform.TypeChecked
+
+import java.nio.charset.StandardCharsets
 import jakarta.inject.Singleton
 
 @Singleton
@@ -69,7 +71,7 @@ class BountyService {
 
         ClaimContext context = new ClaimContext(
                 bountyUtxo: bountyUtxo,
-                feedUtxo: resolver.resolve(network, "feed", request.feedUtxo),
+                feedUtxo: feed(network, request.feedUtxo, datum),
                 fundingUtxos: funding(network, request.fundingUtxos, request.claimantAddress),
                 payload: request.payload,
                 claimantAddress: request.claimantAddress,
@@ -92,6 +94,14 @@ class BountyService {
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
         return unsigned(builder.prepareRefund(request.network, context), request.network)
+    }
+
+    private Utxo feed(Network network, UtxoReference requested, BountyDatum datum) {
+        return requested ? resolver.resolve(network, "feed", requested) : resolver.findHolderOf(network, feedUnitOf(datum))
+    }
+
+    static String feedUnitOf(BountyDatum datum) {
+        return datum.feedPolicyId + HexUtil.encodeHexString(datum.feedName.getBytes(StandardCharsets.UTF_8))
     }
 
     private List<Utxo> funding(Network network, List<UtxoReference> requested, String address) {
