@@ -39,14 +39,12 @@ beforeEach(() => {
 })
 
 describe('ClaimBounty', () => {
-  it('sends the two utxo references and the attestation, and no funding', async () => {
+  it('sends the bounty reference and the attestation, leaving the feed and funding to the service', async () => {
     prepareClaim.mockResolvedValue({ cborHex: '84a3' })
     signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
     const wrapper = mountForm()
     wrapper.vm.bountyTxHash = 'aa'
     wrapper.vm.bountyIndex = 0
-    wrapper.vm.feedTxHash = 'bb'
-    wrapper.vm.feedIndex = 1
     wrapper.vm.payloadJson = ATTESTATION
 
     await wrapper.find('button').trigger('click')
@@ -54,10 +52,14 @@ describe('ClaimBounty', () => {
 
     const request = prepareClaim.mock.calls[0][0]
     expect(request.bountyUtxo).toEqual({ txHash: 'aa', outputIndex: 0 })
-    expect(request.feedUtxo).toEqual({ txHash: 'bb', outputIndex: 1 })
     expect(request.payload.feedId).toBe('testsuite:acceptance')
+    expect(request.feedUtxo).toBeUndefined()
     expect(request.fundingUtxos).toBeUndefined()
     expect(wrapper.text()).toContain('tx1')
+  })
+
+  it('says the service follows the bounty token to the feed', () => {
+    expect(mountForm().text()).toContain("following the bounty's own token")
   })
 
   it('refuses an attestation that is not json', async () => {
