@@ -1,5 +1,6 @@
 package com.trevorism.service
 
+import com.bloxbean.cardano.client.api.model.Amount
 import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.backend.api.BackendService
@@ -14,6 +15,12 @@ import jakarta.inject.Singleton
 @Singleton
 @TypeChecked
 class UtxoResolver {
+
+    static final String LOVELACE = "lovelace"
+    static final BigInteger FUNDING_TARGET_LOVELACE = BigInteger.valueOf(10_000_000L)
+    static final int MAX_FUNDING_INPUTS = 5
+    static final int UTXO_PAGE_SIZE = 100
+    static final int FIRST_PAGE = 1
 
     Utxo resolve(Network network, String role, UtxoReference reference) {
         if (!reference?.txHash) {
@@ -33,6 +40,53 @@ class UtxoResolver {
 
     List<Utxo> resolveAll(Network network, String role, List<UtxoReference> references) {
         return (references ?: []).collect { UtxoReference reference -> resolve(network, role, reference) }
+    }
+
+    List<Utxo> selectFunding(Network network, String address, BigInteger target = FUNDING_TARGET_LOVELACE) {
+        List<Utxo> ranked = utxosAt(network, address).sort { Utxo left, Utxo right ->
+            int byPurity = Boolean.compare(carriesTokens(left), carriesTokens(right))
+            byPurity != 0 ? byPurity : lovelaceOf(right) <=> lovelaceOf(left)
+        }
+        List<Utxo> chosen = []
+        BigInteger gathered = BigInteger.ZERO
+        for (Utxo candidate : ranked) {
+            if (gathered >= target || chosen.size() >= MAX_FUNDING_INPUTS) {
+                break
+            }
+            chosen << candidate
+            gathered += lovelaceOf(candidate)
+        }
+        if (gathered < target) {
+            throw new IllegalArgumentException(
+                    "This address cannot cover the fee and collateral: ${address} holds ${gathered} lovelace " +
+                            "across its ${MAX_FUNDING_INPUTS} largest outputs, and at least ${target} is needed")
+        }
+        return chosen
+    }
+
+    protected List<Utxo> utxosAt(Network network, String address) {
+        if (!address) {
+            throw new IllegalArgumentException("An address is required to find outputs to spend")
+        }
+        Result<List<Utxo>> result
+        try {
+            result = backendService(network).utxoService.getUtxos(address, UTXO_PAGE_SIZE, FIRST_PAGE)
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not look up the outputs at ${address}: ${e.message}", e)
+        }
+        if (!result.isSuccessful()) {
+            throw new IllegalStateException("Could not look up the outputs at ${address}: ${result.response}")
+        }
+        return result.value ?: []
+    }
+
+    static boolean carriesTokens(Utxo utxo) {
+        return utxo.amount.any { Amount amount -> amount.unit != LOVELACE }
+    }
+
+    static BigInteger lovelaceOf(Utxo utxo) {
+        Amount lovelace = utxo.amount.find { Amount amount -> amount.unit == LOVELACE }
+        return lovelace ? lovelace.quantity : BigInteger.ZERO
     }
 
     @Memoized

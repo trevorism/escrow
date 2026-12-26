@@ -117,6 +117,7 @@ class BountyServiceTest {
 
     static class StubResolver extends UtxoResolver {
         Map<String, Utxo> known = [:]
+        List<Utxo> selectable = []
 
         @Override
         Utxo resolve(Network network, String role, UtxoReference reference) {
@@ -125,6 +126,14 @@ class BountyServiceTest {
                 throw new IllegalArgumentException("No such ${role} utxo on this network: ${reference?.describe()}")
             }
             return found
+        }
+
+        @Override
+        List<Utxo> selectFunding(Network network, String address, BigInteger target = FUNDING_TARGET_LOVELACE) {
+            if (!selectable) {
+                throw new IllegalArgumentException("This address cannot cover the fee and collateral: ${address}")
+            }
+            return selectable
         }
     }
 
@@ -255,6 +264,40 @@ class BountyServiceTest {
                     payload: payload()))
         }
         assertTrue(thrown.message.contains("no inline datum"), thrown.message)
+    }
+
+    @Test
+    void aClaimWithNoFundingNamedPicksOutputsFromTheClaimantAddress() {
+        RecordingBuilder builder = new RecordingBuilder()
+        StubResolver resolver = resolverWith([("aa".repeat(32)): bountyUtxo(), ("bb".repeat(32)): plainUtxo("bb".repeat(32))])
+        resolver.selectable = [plainUtxo("cc".repeat(32))]
+        BountyService service = new FixedClockService(builder, resolver)
+
+        service.prepareClaim(new ClaimRequest(
+                network: "preprod",
+                claimantAddress: FUNDER,
+                bountyUtxo: reference("aa".repeat(32)),
+                feedUtxo: reference("bb".repeat(32)),
+                payload: payload()))
+
+        assertEquals(1, builder.claim.fundingUtxos.size())
+        assertEquals("cc".repeat(32), builder.claim.fundingUtxos[0].txHash)
+    }
+
+    @Test
+    void aClaimFromAnAddressWithNothingToSpendIsRefused() {
+        BountyService service = new FixedClockService(new RecordingBuilder(),
+                resolverWith([("aa".repeat(32)): bountyUtxo(), ("bb".repeat(32)): plainUtxo("bb".repeat(32))]))
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(new ClaimRequest(
+                    network: "preprod",
+                    claimantAddress: FUNDER,
+                    bountyUtxo: reference("aa".repeat(32)),
+                    feedUtxo: reference("bb".repeat(32)),
+                    payload: payload()))
+        }
+        assertTrue(thrown.message.contains("cannot cover the fee"), thrown.message)
     }
 
     @Test
