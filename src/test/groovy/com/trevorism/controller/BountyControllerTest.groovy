@@ -7,8 +7,11 @@ import com.trevorism.model.ClaimRequest
 import com.trevorism.model.ErrorResponse
 import com.trevorism.model.LockRequest
 import com.trevorism.model.RefundRequest
+import com.trevorism.model.SubmitRequest
+import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.BountyService
+import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
 import io.micronaut.http.HttpRequest
 import io.micronaut.http.HttpResponse
@@ -46,7 +49,18 @@ class BountyControllerTest {
         }
     }
 
-    private final BountyController controller = new BountyController(new StubService())
+    static class StubSubmitter extends TransactionSubmitter {
+        StubSubmitter() {
+            super(new BountyContract())
+        }
+
+        @Override
+        SubmittedTransaction submit(SubmitRequest request) {
+            return new SubmittedTransaction("txid", request.network, true, null)
+        }
+    }
+
+    private final BountyController controller = new BountyController(new StubService(), new StubSubmitter())
 
     @Test
     void scriptReportsWhereBountiesLive() {
@@ -74,6 +88,11 @@ class BountyControllerTest {
         BountyService service = new BountyService(contract, null, new UtxoResolver())
 
         assertEquals(contract.scriptAddress(Networks.preprod()), service.describe("preprod").address)
+    }
+
+    @Test
+    void submitReportsTheTransactionId() {
+        assertEquals("txid", controller.submit(new SubmitRequest(network: "preprod")).transactionId)
     }
 
     @Test
