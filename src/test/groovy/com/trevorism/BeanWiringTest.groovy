@@ -1,6 +1,7 @@
 package com.trevorism
 
 import com.trevorism.controller.BountyController
+import com.trevorism.micronaut.TrevorismSecurityRule
 import io.micronaut.context.ApplicationContext
 import org.junit.jupiter.api.Test
 
@@ -10,9 +11,23 @@ class BeanWiringTest {
 
     @Test
     void theBountyControllerAndEverythingUnderItResolve() {
+        withContext { ApplicationContext context ->
+            assertTrue(context.getBean(BountyController) != null)
+        }
+    }
+
+    @Test
+    void theSecurityRuleIsPresentSoThatSecureIsNotADecoration() {
+        withContext { ApplicationContext context ->
+            assertTrue(context.findBean(TrevorismSecurityRule).present,
+                    "without this bean every annotated route would still be public")
+        }
+    }
+
+    private static void withContext(Closure work) {
         ApplicationContext context = ApplicationContext.run()
         try {
-            assertTrue(context.getBean(BountyController) != null)
+            work.call(context)
         } finally {
             context.close()
         }
