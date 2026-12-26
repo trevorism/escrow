@@ -65,6 +65,7 @@ dependencies {
 
     implementation 'com.bloxbean.cardano:cardano-client-lib:0.7.3'
     implementation 'com.bloxbean.cardano:cardano-client-backend-koios:0.7.3'
+    implementation 'org.scalus:scalus-bloxbean-cardano-client-lib_3:1.5.0'
 
     testImplementation 'com.trevorism:test-result-events:0.3.0'
     acceptanceImplementation 'io.cucumber:cucumber-groovy:6.10.4'
