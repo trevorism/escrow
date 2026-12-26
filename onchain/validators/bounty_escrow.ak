@@ -2,7 +2,7 @@ use aiken/cbor
 use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash, blake2b_256}
 use aiken/interval
-use cardano/address.{Address, Script, VerificationKey}
+use cardano/address.{Address, Inline, Script, VerificationKey}
 use cardano/assets.{AssetName, PolicyId, lovelace_of, quantity_of}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, find_input,
@@ -349,4 +349,52 @@ test refund_rejects_before_deadline() {
 
 test refund_rejects_unsigned() {
   !call(Refund, refund_tx(20_000, []))
+}
+
+fn vector_bounty() -> BountyDatum {
+  BountyDatum {
+    funder: #"9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e",
+    feed_policy: #"7ba76b4da463398ce8df18cf9070b236e660583c23c9455e24a97874",
+    feed_name: "testsuite:acceptance",
+    subject: #"1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
+    required: "pass",
+    deadline: 1767225600000,
+    max_staleness: 3600000,
+  }
+}
+
+fn vector_claim() -> BountyRedeemer {
+  Claim {
+    payload: AttestationPayload {
+      feed_id: "testsuite:acceptance",
+      subject: #"1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
+      result: "pass",
+      payee: Address {
+        payment_credential: VerificationKey(
+          #"9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e",
+        ),
+        stake_credential: Some(
+          Inline(
+            VerificationKey(
+              #"32c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dc",
+            ),
+          ),
+        ),
+      },
+      observed_at: 1767139200000,
+      nonce: #"0102030405060708",
+    },
+  }
+}
+
+test bounty_datum_wire_format_is_pinned() {
+  cbor.serialise(vector_bounty()) == #"d8799f581c9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e581c7ba76b4da463398ce8df18cf9070b236e660583c23c9455e24a97874547465737473756974653a616363657074616e6365541f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c244706173731b0000019b76daa8001a0036ee80ff"
+}
+
+test claim_redeemer_wire_format_is_pinned() {
+  cbor.serialise(vector_claim()) == #"d8799fd8799f547465737473756974653a616363657074616e6365541f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c24470617373d8799fd8799f581c9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8effd8799fd8799fd8799f581c32c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dcffffffff1b0000019b71b44c00480102030405060708ffff"
+}
+
+test refund_redeemer_wire_format_is_pinned() {
+  cbor.serialise(Refund) == #"d87a80"
 }
