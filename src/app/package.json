@@ -1,7 +1,7 @@
 {
   "name": "app",
   "version": "1.0.0",
-  "description": "Trevorism Home",
+  "description": "Trevorism bounty escrow",
   "author": "trevorism <tbrooks@trevorism.com>",
   "private": true,
   "type": "module",
@@ -19,6 +19,7 @@
     "@trevorism/ui-auth": "^1.2.0",
     "@trevorism/ui-header-bar": "^6.4.0",
     "axios": "^1.23.0",
+    "bech32": "^2.0.0",
     "vue": "^3.5.48",
     "vue-router": "^5.7.7",
     "vue3-click-away": "^1.2.4",
