@@ -10,8 +10,6 @@ const props = defineProps({
 
 const bountyTxHash = ref('')
 const bountyIndex = ref(0)
-const feedTxHash = ref('')
-const feedIndex = ref(0)
 const payloadJson = ref('')
 
 const busy = ref(false)
@@ -40,7 +38,6 @@ async function claim() {
       network: props.network,
       claimantAddress: props.address,
       bountyUtxo: { txHash: bountyTxHash.value.trim(), outputIndex: Number(bountyIndex.value) },
-      feedUtxo: { txHash: feedTxHash.value.trim(), outputIndex: Number(feedIndex.value) },
       payload: parsePayload()
     })
     const result = await signAndSubmit(props.adapter, props.network, unsigned.cborHex)
@@ -62,13 +59,12 @@ async function claim() {
     <va-card-content>
       <p class="note">
         The reward goes to the payee named in the attestation, not to whoever submits this.
-        Outputs to cover the fee are picked from your address.
+        The oracle feed is found by following the bounty's own token, and outputs to cover
+        the fee are picked from your address.
       </p>
 
       <va-input v-model="bountyTxHash" label="Bounty transaction hash" />
       <va-input v-model="bountyIndex" type="number" label="Bounty output index" />
-      <va-input v-model="feedTxHash" label="Feed transaction hash" />
-      <va-input v-model="feedIndex" type="number" label="Feed output index" />
       <va-input v-model="payloadJson" type="textarea" :min-rows="6" label="Attestation the oracle published (JSON)" />
 
       <va-button class="go" :loading="busy" :disabled="!adapter" @click="claim">Claim and sign</va-button>
