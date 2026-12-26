@@ -4,6 +4,7 @@ import com.bloxbean.cardano.client.api.model.Amount
 import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.backend.api.BackendService
+import com.bloxbean.cardano.client.backend.model.AssetAddress
 import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.common.model.Network
 import com.trevorism.contract.CardanoNetwork
@@ -62,6 +63,31 @@ class UtxoResolver {
                             "across its ${MAX_FUNDING_INPUTS} largest outputs, and at least ${target} is needed")
         }
         return chosen
+    }
+
+    Utxo findHolderOf(Network network, String unit) {
+        List<AssetAddress> holders = holdersOf(network, unit)
+        if (!holders) {
+            throw new IllegalArgumentException(
+                    "Nothing on this network holds ${unit}; that feed has either never been opened or has been retired")
+        }
+        String address = (holders.find { AssetAddress holder -> holder.quantity == "1" } ?: holders.first()).address
+        Utxo holder = utxosAt(network, address).find { Utxo utxo -> utxo.amount.any { Amount amount -> amount.unit == unit } }
+        if (!holder) {
+            throw new IllegalStateException(
+                    "${address} is recorded as holding ${unit} but none of its outputs do; the chain index is behind")
+        }
+        return holder
+    }
+
+    protected List<AssetAddress> holdersOf(Network network, String unit) {
+        Result<List<AssetAddress>> result
+        try {
+            result = backendService(network).assetService.getAllAssetAddresses(unit)
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not look up who holds ${unit}: ${e.message}", e)
+        }
+        return result.isSuccessful() ? (result.value ?: []) : []
     }
 
     protected List<Utxo> utxosAt(Network network, String address) {
