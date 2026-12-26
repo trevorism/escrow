@@ -1,0 +1,8 @@
+runtime: java25
+service: escrow
+entrypoint: java -XX:TieredStopAtLevel=1 -XX:AOTCache=app.aot -jar escrow-all.jar
+handlers:
+  - url: /.*
+    secure: always
+    redirect_http_response_code: 301
+    script: auto
