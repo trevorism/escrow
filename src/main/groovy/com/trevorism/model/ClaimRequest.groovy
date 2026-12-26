@@ -16,7 +16,7 @@ class ClaimRequest {
     UtxoReference bountyUtxo
     @Schema(description = "The oracle output holding the feed token, read as a reference input")
     UtxoReference feedUtxo
-    @Schema(description = "Claimant inputs that cover the fee; the reward itself must reach the payee untouched")
+    @Schema(description = "Claimant inputs that cover the fee; left out, the service picks them from the claimant address. The reward itself must reach the payee untouched")
     List<UtxoReference> fundingUtxos
     @Schema(description = "The attestation the oracle published, whose hash must match the feed datum")
     AttestationPayload payload

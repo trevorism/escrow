@@ -17,6 +17,7 @@ import com.trevorism.model.ClaimRequest
 import com.trevorism.model.LockRequest
 import com.trevorism.model.RefundRequest
 import com.trevorism.model.UnsignedTransaction
+import com.trevorism.model.UtxoReference
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 
@@ -69,7 +70,7 @@ class BountyService {
         ClaimContext context = new ClaimContext(
                 bountyUtxo: bountyUtxo,
                 feedUtxo: resolver.resolve(network, "feed", request.feedUtxo),
-                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
+                fundingUtxos: funding(network, request.fundingUtxos, request.claimantAddress),
                 payload: request.payload,
                 claimantAddress: request.claimantAddress,
                 validFromSlot: window.fromSlot,
@@ -91,6 +92,10 @@ class BountyService {
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
         return unsigned(builder.prepareRefund(request.network, context), request.network)
+    }
+
+    private List<Utxo> funding(Network network, List<UtxoReference> requested, String address) {
+        return requested ? resolver.resolveAll(network, "funding", requested) : resolver.selectFunding(network, address)
     }
 
     static void requireFunder(BountyDatum datum, String funderAddress) {
