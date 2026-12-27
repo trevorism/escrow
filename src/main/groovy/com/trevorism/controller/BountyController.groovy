@@ -3,6 +3,7 @@ package com.trevorism.controller
 import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
 import com.trevorism.model.LockRequest
+import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
 import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
@@ -37,6 +38,13 @@ class BountyController {
     @Get(value = "/script", produces = MediaType.APPLICATION_JSON)
     BountyScript script(@QueryValue(defaultValue = "preprod") String network) {
         return bountyService.describe(network)
+    }
+
+    @Tag(name = "Bounty Operations")
+    @Operation(summary = "The bounties currently locked at the escrow address, read from the chain")
+    @Get(produces = MediaType.APPLICATION_JSON)
+    List<OpenBounty> open(@QueryValue(defaultValue = "preprod") String network) {
+        return bountyService.listOpen(network)
     }
 
     @Tag(name = "Bounty Operations")

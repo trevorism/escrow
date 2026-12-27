@@ -8,6 +8,8 @@ const props = defineProps({
   network: { type: String, default: 'preprod' }
 })
 
+const emit = defineEmits(['locked'])
+
 const ada = ref(50)
 const feedPolicyId = ref('')
 const feedName = ref('')
@@ -49,6 +51,7 @@ async function lock() {
       throw new Error(result.message || 'The network refused the transaction')
     }
     transactionId.value = result.transactionId
+    emit('locked')
   } catch (e) {
     error.value = reasonFor(e)
   } finally {

@@ -15,6 +15,7 @@ import com.trevorism.contract.RefundContext
 import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
 import com.trevorism.model.LockRequest
+import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.model.UtxoReference
@@ -43,6 +44,35 @@ class BountyService {
     BountyScript describe(String networkName) {
         Network network = CardanoNetwork.resolve(networkName)
         return new BountyScript(networkName, contract.scriptAddress(network), contract.scriptHash)
+    }
+
+    List<OpenBounty> listOpen(String networkName) {
+        Network network = CardanoNetwork.resolve(networkName)
+        long asOf = now()
+        return resolver.outputsAt(network, contract.scriptAddress(network))
+                .collect { Utxo locked -> bountyIn(locked, asOf) }
+                .findAll()
+                .sort { OpenBounty bounty -> bounty.deadline }
+    }
+
+    private static OpenBounty bountyIn(Utxo locked, long asOf) {
+        BountyDatum datum
+        try {
+            datum = BountyCodec.fromUtxo(locked)
+        } catch (Exception ignored) {
+            return null
+        }
+        return new OpenBounty(
+                utxo: new UtxoReference(txHash: locked.txHash, outputIndex: locked.outputIndex),
+                lovelace: UtxoResolver.lovelaceOf(locked),
+                funderKeyHash: datum.funderKeyHash,
+                feedPolicyId: datum.feedPolicyId,
+                feedName: datum.feedName,
+                subjectHex: datum.subjectHex,
+                required: datum.required,
+                deadline: datum.deadline,
+                maxStaleness: datum.maxStaleness,
+                expired: asOf > datum.deadline)
     }
 
     UnsignedTransaction prepareLock(LockRequest request) {

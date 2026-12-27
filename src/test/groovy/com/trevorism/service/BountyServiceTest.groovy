@@ -17,6 +17,7 @@ import com.trevorism.contract.RefundContext
 import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
 import com.trevorism.model.LockRequest
+import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.model.UtxoReference
@@ -118,6 +119,12 @@ class BountyServiceTest {
     static class StubResolver extends UtxoResolver {
         Map<String, Utxo> known = [:]
         List<Utxo> selectable = []
+        List<Utxo> atAddress = []
+
+        @Override
+        List<Utxo> outputsAt(Network network, String address) {
+            return atAddress
+        }
 
         @Override
         Utxo resolve(Network network, String role, UtxoReference reference) {
@@ -395,5 +402,89 @@ class BountyServiceTest {
             service.prepareRefund(new RefundRequest(
                     network: "preprod", funderAddress: FUNDER, bountyUtxo: reference("dd".repeat(32))))
         }
+    }
+
+    static Utxo lockedUtxo(BountyDatum datum, String txHash, long lovelace = 50_000_000L) {
+        return Utxo.builder()
+                .txHash(txHash)
+                .outputIndex(0)
+                .address(CONTRACT.scriptAddress(Networks.preprod()))
+                .amount([Amount.lovelace(BigInteger.valueOf(lovelace))])
+                .inlineDatum(HexUtil.encodeHexString(BountyCodec.serialize(BountyCodec.toPlutusData(datum))))
+                .build()
+    }
+
+    static BountyService serviceHolding(List<Utxo> locked) {
+        StubResolver resolver = new StubResolver()
+        resolver.atAddress = locked
+        return new FixedClockService(new RecordingBuilder(), resolver)
+    }
+
+    @Test
+    void openListsALockedBountyWithItsTermsAndWhereToFindIt() {
+        List<OpenBounty> open = serviceHolding([lockedUtxo(datum(), "aa".repeat(32))]).listOpen("preprod")
+
+        assertEquals(1, open.size())
+        assertEquals("aa".repeat(32), open.first().utxo.txHash)
+        assertEquals(0, open.first().utxo.outputIndex)
+        assertEquals(BigInteger.valueOf(50_000_000L), open.first().lovelace)
+        assertEquals(FUNDER_KEY_HASH, open.first().funderKeyHash)
+        assertEquals(FEED_POLICY, open.first().feedPolicyId)
+        assertEquals(FEED_NAME, open.first().feedName)
+        assertEquals(SUBJECT, open.first().subjectHex)
+        assertEquals("pass", open.first().required)
+        assertEquals(NOW + HOUR, open.first().deadline)
+        assertEquals(HOUR, open.first().maxStaleness)
+    }
+
+    @Test
+    void openMarksABountyPastItsDeadlineAsExpired() {
+        List<OpenBounty> open = serviceHolding([
+                lockedUtxo(datum(NOW + HOUR), "aa".repeat(32)),
+                lockedUtxo(datum(NOW - HOUR), "bb".repeat(32))]).listOpen("preprod")
+
+        assertEquals([true, false], open.collect { OpenBounty bounty -> bounty.expired })
+    }
+
+    @Test
+    void openTreatsTheDeadlineItselfAsNotYetExpired() {
+        assertEquals(false, serviceHolding([lockedUtxo(datum(NOW), "aa".repeat(32))]).listOpen("preprod").first().expired)
+    }
+
+    @Test
+    void openSkipsAnOutputWhoseDatumIsNotABounty() {
+        Utxo junk = lockedUtxo(datum(), "cc".repeat(32))
+        junk.inlineDatum = "deadbeef"
+
+        List<OpenBounty> open = serviceHolding([junk, lockedUtxo(datum(), "aa".repeat(32))]).listOpen("preprod")
+
+        assertEquals(["aa".repeat(32)], open.collect { OpenBounty bounty -> bounty.utxo.txHash })
+    }
+
+    @Test
+    void openSkipsAnOutputWithNoDatumAtAllRatherThanFailing() {
+        Utxo bare = lockedUtxo(datum(), "dd".repeat(32))
+        bare.inlineDatum = null
+
+        assertTrue(serviceHolding([bare]).listOpen("preprod").isEmpty())
+    }
+
+    @Test
+    void openReturnsTheSoonestDeadlineFirst() {
+        List<OpenBounty> open = serviceHolding([
+                lockedUtxo(datum(NOW + 3 * HOUR), "aa".repeat(32)),
+                lockedUtxo(datum(NOW + HOUR), "bb".repeat(32))]).listOpen("preprod")
+
+        assertEquals(["bb".repeat(32), "aa".repeat(32)], open.collect { OpenBounty bounty -> bounty.utxo.txHash })
+    }
+
+    @Test
+    void openIsEmptyWhenNothingIsLocked() {
+        assertTrue(serviceHolding([]).listOpen("preprod").isEmpty())
+    }
+
+    @Test
+    void openRequiresAKnownNetwork() {
+        assertThrows(IllegalArgumentException) { serviceHolding([]).listOpen("testnet-3") }
     }
 }

@@ -26,9 +26,17 @@ const ATTESTATION = JSON.stringify({
   nonceHex: '0102030405060708'
 })
 
-function mountForm() {
+const BOUNTY = {
+  utxo: { txHash: 'aa', outputIndex: 0 },
+  lovelace: '50000000',
+  feedName: 'testsuite:acceptance',
+  required: 'pass',
+  expired: false
+}
+
+function mountForm(bounty = BOUNTY) {
   return mount(ClaimBounty, {
-    props: { adapter: { sign: vi.fn() }, address: 'addr_test1claimant', network: 'preprod' },
+    props: { adapter: { sign: vi.fn() }, address: 'addr_test1claimant', network: 'preprod', bounty },
     global: { stubs }
   })
 }
@@ -43,8 +51,6 @@ describe('ClaimBounty', () => {
     prepareClaim.mockResolvedValue({ cborHex: '84a3' })
     signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
     const wrapper = mountForm()
-    wrapper.vm.bountyTxHash = 'aa'
-    wrapper.vm.bountyIndex = 0
     wrapper.vm.payloadJson = ATTESTATION
 
     await wrapper.find('button').trigger('click')
@@ -86,5 +92,40 @@ describe('ClaimBounty', () => {
 
   it('says the reward goes to the payee rather than the submitter', () => {
     expect(mountForm().text()).toContain('payee named in the attestation')
+  })
+
+  it('takes the bounty from the selected row rather than a pasted transaction hash', async () => {
+    prepareClaim.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
+    const wrapper = mountForm({ ...BOUNTY, utxo: { txHash: 'bb', outputIndex: 3 } })
+    wrapper.vm.payloadJson = ATTESTATION
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(prepareClaim.mock.calls[0][0].bountyUtxo).toEqual({ txHash: 'bb', outputIndex: 3 })
+  })
+
+  it('asks for a selection when no bounty is chosen', async () => {
+    const wrapper = mountForm(null)
+    wrapper.vm.payloadJson = ATTESTATION
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(prepareClaim).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Select the bounty you are claiming')
+  })
+
+  it('tells the board to reload once a claim lands', async () => {
+    prepareClaim.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
+    const wrapper = mountForm()
+    wrapper.vm.payloadJson = ATTESTATION
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('claimed')).toHaveLength(1)
   })
 })
