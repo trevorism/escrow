@@ -5,6 +5,15 @@ export async function fetchScript(network) {
   return data
 }
 
+export async function fetchOpenBounties(network) {
+  const { data } = await axios.get('/api/bounty', { params: { network } })
+  return data
+}
+
+export function adaOf(lovelace) {
+  return Number(lovelace ?? 0) / 1_000_000
+}
+
 export function prepareLock(request) {
   return post('/api/bounty/lock', request)
 }

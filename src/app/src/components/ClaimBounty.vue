@@ -5,11 +5,12 @@ import { prepareClaim, signAndSubmit, reasonFor, explorerUrl } from '../bounties
 const props = defineProps({
   adapter: { type: Object, default: null },
   address: { type: String, default: '' },
-  network: { type: String, default: 'preprod' }
+  network: { type: String, default: 'preprod' },
+  bounty: { type: Object, default: null }
 })
 
-const bountyTxHash = ref('')
-const bountyIndex = ref(0)
+const emit = defineEmits(['claimed'])
+
 const payloadJson = ref('')
 
 const busy = ref(false)
@@ -29,15 +30,23 @@ function parsePayload() {
   return parsed
 }
 
+function chosenBounty() {
+  if (!props.bounty) {
+    throw new Error('Select the bounty you are claiming from the list above')
+  }
+  return props.bounty.utxo
+}
+
 async function claim() {
   busy.value = true
   error.value = ''
   transactionId.value = ''
   try {
+    const bountyUtxo = chosenBounty()
     const unsigned = await prepareClaim({
       network: props.network,
       claimantAddress: props.address,
-      bountyUtxo: { txHash: bountyTxHash.value.trim(), outputIndex: Number(bountyIndex.value) },
+      bountyUtxo,
       payload: parsePayload()
     })
     const result = await signAndSubmit(props.adapter, props.network, unsigned.cborHex)
@@ -45,6 +54,7 @@ async function claim() {
       throw new Error(result.message || 'The network refused the transaction')
     }
     transactionId.value = result.transactionId
+    emit('claimed')
   } catch (e) {
     error.value = reasonFor(e)
   } finally {
@@ -63,11 +73,15 @@ async function claim() {
         the fee are picked from your address.
       </p>
 
-      <va-input v-model="bountyTxHash" label="Bounty transaction hash" />
-      <va-input v-model="bountyIndex" type="number" label="Bounty output index" />
+      <p v-if="bounty" class="chosen">
+        Claiming <strong>{{ bounty.feedName }}</strong> for {{ bounty.required }},
+        worth {{ Number(bounty.lovelace) / 1000000 }} ADA.
+      </p>
+      <p v-else class="chosen">Select the bounty you are claiming from the list above.</p>
+
       <va-input v-model="payloadJson" type="textarea" :min-rows="6" label="Attestation the oracle published (JSON)" />
 
-      <va-button class="go" :loading="busy" :disabled="!adapter" @click="claim">Claim and sign</va-button>
+      <va-button class="go" :loading="busy" :disabled="!adapter || !bounty" @click="claim">Claim and sign</va-button>
 
       <va-alert v-if="error" color="danger" border="left" class="problem">{{ error }}</va-alert>
       <va-alert v-if="transactionId" color="success" border="left" class="done">
@@ -82,6 +96,7 @@ async function claim() {
 .panel { max-width: 720px; margin: 1rem auto; }
 .panel :deep(.va-input-wrapper) { margin-bottom: 0.75rem; }
 .note { margin-bottom: 1rem; }
+.chosen { margin-bottom: 0.75rem; }
 .go { margin-top: 0.5rem; }
 .problem, .done { margin-top: 0.75rem; word-break: break-all; }
 </style>

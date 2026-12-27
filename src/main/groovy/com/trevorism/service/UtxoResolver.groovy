@@ -90,6 +90,10 @@ class UtxoResolver {
         return result.isSuccessful() ? (result.value ?: []) : []
     }
 
+    List<Utxo> outputsAt(Network network, String address) {
+        return utxosAt(network, address)
+    }
+
     protected List<Utxo> utxosAt(Network network, String address) {
         if (!address) {
             throw new IllegalArgumentException("An address is required to find outputs to spend")
