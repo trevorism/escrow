@@ -5,6 +5,7 @@ import com.bloxbean.cardano.client.address.Credential
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.util.HexUtil
+import com.trevorism.contract.AttestationPayload
 import com.trevorism.contract.BountyCodec
 import com.trevorism.contract.BountyContract
 import com.trevorism.contract.BountyDatum
@@ -34,11 +35,14 @@ class BountyService {
     private final BountyContract contract
     private final BountyTransactionBuilder builder
     private final UtxoResolver resolver
+    private final PublishedAttestationReader attestations
 
-    BountyService(BountyContract contract, BountyTransactionBuilder builder, UtxoResolver resolver) {
+    BountyService(BountyContract contract, BountyTransactionBuilder builder, UtxoResolver resolver,
+                  PublishedAttestationReader attestations) {
         this.contract = contract
         this.builder = builder
         this.resolver = resolver
+        this.attestations = attestations
     }
 
     BountyScript describe(String networkName) {
@@ -96,14 +100,17 @@ class BountyService {
         Network network = CardanoNetwork.resolve(request.network)
         Utxo bountyUtxo = resolver.resolve(network, "bounty", request.bountyUtxo)
         BountyDatum datum = BountyCodec.fromUtxo(bountyUtxo)
+        Utxo feedUtxo = feed(network, request.feedUtxo, datum)
+        AttestationPayload payload = request.payload ?: attestations.readFrom(network, feedUtxo)
+        requireSatisfies(datum, payload)
         ValidityWindow window = ValidityWindow.forClaim(network, now(), datum.deadline,
-                request.payload.observedAt + datum.maxStaleness)
+                payload.observedAt + datum.maxStaleness)
 
         ClaimContext context = new ClaimContext(
                 bountyUtxo: bountyUtxo,
-                feedUtxo: feed(network, request.feedUtxo, datum),
+                feedUtxo: feedUtxo,
                 fundingUtxos: funding(network, request.fundingUtxos, request.claimantAddress),
-                payload: request.payload,
+                payload: payload,
                 claimantAddress: request.claimantAddress,
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
@@ -143,6 +150,21 @@ class BountyService {
         if (credential != datum.funderKeyHash) {
             throw new IllegalArgumentException(
                     "Only the funder can reclaim this bounty; it was locked by ${datum.funderKeyHash} but this address pays to ${credential}")
+        }
+    }
+
+    static void requireSatisfies(BountyDatum datum, AttestationPayload payload) {
+        if (payload.feedId != datum.feedName) {
+            throw new IllegalArgumentException(
+                    "This bounty watches the feed '${datum.feedName}' but the attestation is for '${payload.feedId}'")
+        }
+        if (payload.subjectHex != datum.subjectHex) {
+            throw new IllegalArgumentException(
+                    "This bounty is about ${datum.subjectHex} but the attestation is about ${payload.subjectHex}")
+        }
+        if (payload.result != datum.required) {
+            throw new IllegalArgumentException(
+                    "This bounty pays for a result of '${datum.required}' but the feed currently attests '${payload.result}'")
         }
     }
 

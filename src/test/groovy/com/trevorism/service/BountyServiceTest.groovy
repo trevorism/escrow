@@ -153,9 +153,25 @@ class BountyServiceTest {
         }
     }
 
+    static class StubAttestations extends PublishedAttestationReader {
+        AttestationPayload published
+        Utxo askedAbout
+
+        @Override
+        AttestationPayload readFrom(Network network, Utxo feedUtxo) {
+            this.askedAbout = feedUtxo
+            if (!published) {
+                throw new IllegalArgumentException("The transaction holding this feed output " +
+                        "(${feedUtxo.txHash}) published no attestation under metadata label 20261226")
+            }
+            return published
+        }
+    }
+
     static class FixedClockService extends BountyService {
-        FixedClockService(BountyTransactionBuilder builder, UtxoResolver resolver) {
-            super(CONTRACT, builder, resolver)
+        FixedClockService(BountyTransactionBuilder builder, UtxoResolver resolver,
+                          PublishedAttestationReader attestations = new StubAttestations()) {
+            super(CONTRACT, builder, resolver, attestations)
         }
 
         @Override
@@ -402,6 +418,130 @@ class BountyServiceTest {
             service.prepareRefund(new RefundRequest(
                     network: "preprod", funderAddress: FUNDER, bountyUtxo: reference("dd".repeat(32))))
         }
+    }
+
+    static BountyService serviceReading(AttestationPayload published, StubResolver resolver, RecordingBuilder builder) {
+        StubAttestations attestations = new StubAttestations(published: published)
+        return new FixedClockService(builder, resolver, attestations)
+    }
+
+    static StubResolver claimableResolver() {
+        StubResolver resolver = resolverWith([
+                ("aa".repeat(32)): bountyUtxo(),
+                ("bb".repeat(32)): plainUtxo("bb".repeat(32))])
+        resolver.selectable = [plainUtxo("cc".repeat(32))]
+        return resolver
+    }
+
+    static ClaimRequest claimWithoutPayload() {
+        return new ClaimRequest(
+                network: "preprod",
+                claimantAddress: FUNDER,
+                bountyUtxo: reference("aa".repeat(32)),
+                feedUtxo: reference("bb".repeat(32)))
+    }
+
+    @Test
+    void aClaimWithNoPayloadReadsTheAttestationThatWasPublishedOnChain() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = serviceReading(payload(), claimableResolver(), builder)
+
+        service.prepareClaim(claimWithoutPayload())
+
+        assertEquals(FEED_NAME, builder.claim.payload.feedId)
+        assertEquals(SUBJECT, builder.claim.payload.subjectHex)
+        assertEquals("pass", builder.claim.payload.result)
+        assertEquals(FUNDER, builder.claim.payload.payeeAddress)
+        assertEquals(NOW, builder.claim.payload.observedAt)
+        assertEquals("0102030405060708", builder.claim.payload.nonceHex)
+    }
+
+    @Test
+    void theAttestationIsReadFromTheTransactionHoldingTheFeedOutput() {
+        StubAttestations attestations = new StubAttestations(published: payload())
+        BountyService service = new FixedClockService(new RecordingBuilder(), claimableResolver(), attestations)
+
+        service.prepareClaim(claimWithoutPayload())
+
+        assertEquals("bb".repeat(32), attestations.askedAbout.txHash)
+    }
+
+    @Test
+    void aSuppliedPayloadIsUsedWithoutReadingTheChain() {
+        StubAttestations attestations = new StubAttestations()
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder, claimableResolver(), attestations)
+
+        service.prepareClaim(new ClaimRequest(
+                network: "preprod",
+                claimantAddress: FUNDER,
+                bountyUtxo: reference("aa".repeat(32)),
+                feedUtxo: reference("bb".repeat(32)),
+                payload: payload(NOW - 1000L)))
+
+        assertEquals(null, attestations.askedAbout)
+        assertEquals(NOW - 1000L, builder.claim.payload.observedAt)
+    }
+
+    @Test
+    void aClaimAgainstAFeedThatPublishedNoAttestationSaysToSupplyThePayload() {
+        BountyService service = new FixedClockService(new RecordingBuilder(), claimableResolver())
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(claimWithoutPayload())
+        }
+        assertTrue(thrown.message.contains("published no attestation"), thrown.message)
+    }
+
+    @Test
+    void aClaimIsRefusedWhenTheFeedAttestsAResultTheBountyDoesNotPayFor() {
+        BountyService service = serviceReading(
+                new AttestationPayload(feedId: FEED_NAME, subjectHex: SUBJECT, result: "fail",
+                        payeeAddress: FUNDER, observedAt: NOW, nonceHex: "0102030405060708"),
+                claimableResolver(), new RecordingBuilder())
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(claimWithoutPayload())
+        }
+        assertTrue(thrown.message.contains("pays for a result of 'pass'"), thrown.message)
+        assertTrue(thrown.message.contains("attests 'fail'"), thrown.message)
+    }
+
+    @Test
+    void aClaimIsRefusedWhenTheAttestationIsAboutAnotherSubject() {
+        BountyService service = serviceReading(
+                new AttestationPayload(feedId: FEED_NAME, subjectHex: "ff".repeat(20), result: "pass",
+                        payeeAddress: FUNDER, observedAt: NOW, nonceHex: "0102030405060708"),
+                claimableResolver(), new RecordingBuilder())
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(claimWithoutPayload())
+        }
+        assertTrue(thrown.message.contains("is about ${SUBJECT}"), thrown.message)
+    }
+
+    @Test
+    void aClaimIsRefusedWhenTheAttestationIsForAnotherFeed() {
+        BountyService service = serviceReading(
+                new AttestationPayload(feedId: "testsuite:other", subjectHex: SUBJECT, result: "pass",
+                        payeeAddress: FUNDER, observedAt: NOW, nonceHex: "0102030405060708"),
+                claimableResolver(), new RecordingBuilder())
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(claimWithoutPayload())
+        }
+        assertTrue(thrown.message.contains("watches the feed '${FEED_NAME}'"), thrown.message)
+    }
+
+    @Test
+    void theStalenessWindowIsMeasuredFromThePublishedAttestation() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = serviceReading(payload(NOW - HOUR + 60_000L), claimableResolver(), builder)
+
+        service.prepareClaim(claimWithoutPayload())
+
+        assertEquals(ValidityWindow.forClaim(Networks.preprod(), NOW, NOW + HOUR, NOW + 60_000L).toSlot,
+                builder.claim.validToSlot)
     }
 
     static Utxo lockedUtxo(BountyDatum datum, String txHash, long lovelace = 50_000_000L) {

@@ -13,6 +13,7 @@ const stubs = {
   'va-card-title': { template: '<div><slot /></div>' },
   'va-card-content': { template: '<div><slot /></div>' },
   'va-input': { template: '<input />', props: ['modelValue'] },
+  'va-checkbox': { template: '<input type="checkbox" />', props: ['modelValue'] },
   'va-button': { template: '<button><slot /></button>' },
   'va-alert': { template: '<div class="alert"><slot /></div>' }
 }
@@ -41,36 +42,74 @@ function mountForm(bounty = BOUNTY) {
   })
 }
 
+function pasting(wrapper, json) {
+  wrapper.vm.pastingPayload = true
+  wrapper.vm.payloadJson = json
+  return wrapper
+}
+
 beforeEach(() => {
   prepareClaim.mockReset()
   signAndSubmit.mockReset()
+  prepareClaim.mockResolvedValue({ cborHex: '84a3' })
+  signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
 })
 
 describe('ClaimBounty', () => {
-  it('sends the bounty reference and the attestation, leaving the feed and funding to the service', async () => {
-    prepareClaim.mockResolvedValue({ cborHex: '84a3' })
-    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
+  it('sends only the bounty reference, leaving the attestation, feed and funding to the service', async () => {
     const wrapper = mountForm()
-    wrapper.vm.payloadJson = ATTESTATION
 
     await wrapper.find('button').trigger('click')
     await flushPromises()
 
     const request = prepareClaim.mock.calls[0][0]
     expect(request.bountyUtxo).toEqual({ txHash: 'aa', outputIndex: 0 })
-    expect(request.payload.feedId).toBe('testsuite:acceptance')
+    expect(request.payload).toBeUndefined()
     expect(request.feedUtxo).toBeUndefined()
     expect(request.fundingUtxos).toBeUndefined()
     expect(wrapper.text()).toContain('tx1')
+  })
+
+  it('needs no pasted attestation to claim', async () => {
+    const wrapper = mountForm()
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(prepareClaim).toHaveBeenCalledTimes(1)
+    expect(wrapper.text()).toContain('tx1')
+  })
+
+  it('hides the attestation box until it is asked for', async () => {
+    const wrapper = mountForm()
+    expect(wrapper.find('input[type="checkbox"]').exists()).toBe(true)
+    expect(wrapper.findAll('input').length).toBe(1)
+
+    wrapper.vm.pastingPayload = true
+    await flushPromises()
+
+    expect(wrapper.findAll('input').length).toBe(2)
+  })
+
+  it('still sends a pasted attestation when one is given', async () => {
+    const wrapper = pasting(mountForm(), ATTESTATION)
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(prepareClaim.mock.calls[0][0].payload.feedId).toBe('testsuite:acceptance')
+  })
+
+  it('says the attestation is read from the transaction that published it', () => {
+    expect(mountForm().text()).toContain('from the transaction that published it')
   })
 
   it('says the service follows the bounty token to the feed', () => {
     expect(mountForm().text()).toContain("following the bounty's own token")
   })
 
-  it('refuses an attestation that is not json', async () => {
-    const wrapper = mountForm()
-    wrapper.vm.payloadJson = 'pass please'
+  it('refuses a pasted attestation that is not json', async () => {
+    const wrapper = pasting(mountForm(), 'pass please')
 
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -79,9 +118,8 @@ describe('ClaimBounty', () => {
     expect(wrapper.text()).toContain('must be the JSON the oracle published')
   })
 
-  it('refuses an attestation missing the fields the validator compares', async () => {
-    const wrapper = mountForm()
-    wrapper.vm.payloadJson = JSON.stringify({ result: 'pass' })
+  it('refuses a pasted attestation missing the fields the validator compares', async () => {
+    const wrapper = pasting(mountForm(), JSON.stringify({ result: 'pass' }))
 
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -95,10 +133,7 @@ describe('ClaimBounty', () => {
   })
 
   it('takes the bounty from the selected row rather than a pasted transaction hash', async () => {
-    prepareClaim.mockResolvedValue({ cborHex: '84a3' })
-    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
     const wrapper = mountForm({ ...BOUNTY, utxo: { txHash: 'bb', outputIndex: 3 } })
-    wrapper.vm.payloadJson = ATTESTATION
 
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -108,7 +143,6 @@ describe('ClaimBounty', () => {
 
   it('asks for a selection when no bounty is chosen', async () => {
     const wrapper = mountForm(null)
-    wrapper.vm.payloadJson = ATTESTATION
 
     await wrapper.find('button').trigger('click')
     await flushPromises()
@@ -118,14 +152,23 @@ describe('ClaimBounty', () => {
   })
 
   it('tells the board to reload once a claim lands', async () => {
-    prepareClaim.mockResolvedValue({ cborHex: '84a3' })
-    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
     const wrapper = mountForm()
-    wrapper.vm.payloadJson = ATTESTATION
 
     await wrapper.find('button').trigger('click')
     await flushPromises()
 
     expect(wrapper.emitted('claimed')).toHaveLength(1)
+  })
+
+  it('surfaces the service asking for a payload when the feed published none', async () => {
+    prepareClaim.mockRejectedValue({
+      response: { data: { message: 'The transaction holding this feed output (bb) published no attestation' } }
+    })
+    const wrapper = mountForm()
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('published no attestation')
   })
 })

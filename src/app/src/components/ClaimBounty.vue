@@ -12,12 +12,16 @@ const props = defineProps({
 const emit = defineEmits(['claimed'])
 
 const payloadJson = ref('')
+const pastingPayload = ref(false)
 
 const busy = ref(false)
 const error = ref('')
 const transactionId = ref('')
 
 function parsePayload() {
+  if (!pastingPayload.value) {
+    return undefined
+  }
   let parsed
   try {
     parsed = JSON.parse(payloadJson.value)
@@ -69,8 +73,9 @@ async function claim() {
     <va-card-content>
       <p class="note">
         The reward goes to the payee named in the attestation, not to whoever submits this.
-        The oracle feed is found by following the bounty's own token, and outputs to cover
-        the fee are picked from your address.
+        The oracle feed is found by following the bounty's own token, the attestation is read
+        from the transaction that published it, and outputs to cover the fee are picked from
+        your address.
       </p>
 
       <p v-if="bounty" class="chosen">
@@ -79,7 +84,14 @@ async function claim() {
       </p>
       <p v-else class="chosen">Select the bounty you are claiming from the list above.</p>
 
-      <va-input v-model="payloadJson" type="textarea" :min-rows="6" label="Attestation the oracle published (JSON)" />
+      <va-checkbox v-model="pastingPayload" class="fallback" label="Paste the attestation myself" />
+      <va-input
+        v-if="pastingPayload"
+        v-model="payloadJson"
+        type="textarea"
+        :min-rows="6"
+        label="Attestation the oracle published (JSON)"
+      />
 
       <va-button class="go" :loading="busy" :disabled="!adapter || !bounty" @click="claim">Claim and sign</va-button>
 
@@ -97,6 +109,7 @@ async function claim() {
 .panel :deep(.va-input-wrapper) { margin-bottom: 0.75rem; }
 .note { margin-bottom: 1rem; }
 .chosen { margin-bottom: 0.75rem; }
+.fallback { margin-bottom: 0.75rem; }
 .go { margin-top: 0.5rem; }
 .problem, .done { margin-top: 0.75rem; word-break: break-all; }
 </style>
