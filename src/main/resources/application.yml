@@ -20,6 +20,8 @@ micronaut:
       swagger-ui:
         paths: classpath:META-INF/swagger/views/swagger-ui
         mapping: /swagger-ui/**
+attest:
+  url: https://attest.project.trevorism.com
 netty:
   default:
     allocator:

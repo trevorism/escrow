@@ -11,6 +11,7 @@ import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.BountyService
+import com.trevorism.service.OracleDirectory
 import com.trevorism.service.PublishedAttestationReader
 import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
@@ -61,7 +62,7 @@ class BountyControllerTest {
         }
     }
 
-    private final BountyController controller = new BountyController(new StubService(), new StubSubmitter())
+    private final BountyController controller = new BountyController(new StubService(), new StubSubmitter(), new OracleDirectory("https://attest.project.trevorism.com"))
 
     @Test
     void scriptReportsWhereBountiesLive() {
