@@ -351,6 +351,40 @@ test refund_rejects_unsigned() {
   !call(Refund, refund_tx(20_000, []))
 }
 
+test refund_rejects_a_stranger_signing_in_the_funders_place() {
+  !call(Refund, refund_tx(20_000, [#"b0b0"]))
+}
+
+test refund_accepts_the_funder_among_other_signatories() {
+  call(Refund, refund_tx(20_000, [#"b0b0", funder, #"c0c0"]))
+}
+
+test refund_rejects_at_the_deadline_itself() {
+  !call(Refund, refund_tx(10_000, [funder]))
+}
+
+test refund_succeeds_the_moment_after_the_deadline() {
+  call(Refund, refund_tx(10_001, [funder]))
+}
+
+test refund_needs_a_lower_bound_to_prove_the_deadline_passed() fail {
+  let tx = Transaction {
+    ..refund_tx(20_000, [funder]),
+    validity_range: interval.everything,
+  }
+  call(Refund, tx)
+}
+
+test refund_does_not_depend_on_the_oracle_feed_still_existing() {
+  let tx = Transaction { ..refund_tx(20_000, [funder]), reference_inputs: [] }
+  call(Refund, tx)
+}
+
+test refund_may_send_the_locked_ada_anywhere_the_funder_likes() {
+  let tx = Transaction { ..refund_tx(20_000, [funder]), outputs: [] }
+  call(Refund, tx)
+}
+
 fn vector_bounty() -> BountyDatum {
   BountyDatum {
     funder: #"9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e",
