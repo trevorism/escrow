@@ -11,6 +11,7 @@ import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.BountyService
+import com.trevorism.service.PublishedAttestationReader
 import com.trevorism.service.TransactionSubmitter
 import com.trevorism.service.UtxoResolver
 import io.micronaut.http.HttpRequest
@@ -25,7 +26,7 @@ class BountyControllerTest {
 
     static class StubService extends BountyService {
         StubService() {
-            super(new BountyContract(), null, new UtxoResolver())
+            super(new BountyContract(), null, new UtxoResolver(), new PublishedAttestationReader())
         }
 
         @Override
@@ -85,7 +86,7 @@ class BountyControllerTest {
     @Test
     void theRealServiceStillAnswersTheScriptQuery() {
         BountyContract contract = new BountyContract()
-        BountyService service = new BountyService(contract, null, new UtxoResolver())
+        BountyService service = new BountyService(contract, null, new UtxoResolver(), new PublishedAttestationReader())
 
         assertEquals(contract.scriptAddress(Networks.preprod()), service.describe("preprod").address)
     }

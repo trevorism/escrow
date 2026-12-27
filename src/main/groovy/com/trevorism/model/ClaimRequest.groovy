@@ -18,6 +18,7 @@ class ClaimRequest {
     UtxoReference feedUtxo
     @Schema(description = "Claimant inputs that cover the fee; left out, the service picks them from the claimant address. The reward itself must reach the payee untouched")
     List<UtxoReference> fundingUtxos
-    @Schema(description = "The attestation the oracle published, whose hash must match the feed datum")
+    @Schema(description = "The attestation the oracle published, whose hash must match the feed datum; left out, "
+            + "the service reads it from the metadata of the transaction that published the feed output")
     AttestationPayload payload
 }
