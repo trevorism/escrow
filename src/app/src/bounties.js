@@ -10,6 +10,11 @@ export async function fetchOpenBounties(network) {
   return data
 }
 
+export async function fetchFeeds(network) {
+  const { data } = await axios.get('/api/bounty/feeds', { params: { network } })
+  return data
+}
+
 export function adaOf(lovelace) {
   return Number(lovelace ?? 0) / 1_000_000
 }

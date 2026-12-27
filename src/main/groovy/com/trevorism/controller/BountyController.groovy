@@ -2,6 +2,7 @@ package com.trevorism.controller
 
 import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
+import com.trevorism.model.FeedDirectory
 import com.trevorism.model.LockRequest
 import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
@@ -13,6 +14,7 @@ import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
 import com.trevorism.service.BountyService
+import com.trevorism.service.OracleDirectory
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Body
 import io.micronaut.http.annotation.Controller
@@ -27,10 +29,19 @@ class BountyController {
 
     private final BountyService bountyService
     private final TransactionSubmitter submitter
+    private final OracleDirectory oracleDirectory
 
-    BountyController(BountyService bountyService, TransactionSubmitter submitter) {
+    BountyController(BountyService bountyService, TransactionSubmitter submitter, OracleDirectory oracleDirectory) {
         this.bountyService = bountyService
         this.submitter = submitter
+        this.oracleDirectory = oracleDirectory
+    }
+
+    @Tag(name = "Bounty Operations")
+    @Operation(summary = "Feeds the oracle currently has open, so a funder can pick one instead of transcribing it")
+    @Get(value = "/feeds", produces = MediaType.APPLICATION_JSON)
+    FeedDirectory feeds(@QueryValue(defaultValue = "preprod") String network) {
+        return oracleDirectory.on(network)
     }
 
     @Tag(name = "Bounty Operations")

@@ -1,6 +1,6 @@
 <script setup>
-import { ref } from 'vue'
-import { prepareLock, signAndSubmit, reasonFor, explorerUrl } from '../bounties'
+import { onMounted, ref, watch } from 'vue'
+import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl } from '../bounties'
 
 const props = defineProps({
   adapter: { type: Object, default: null },
@@ -18,9 +18,47 @@ const required = ref('pass')
 const deadlineLocal = ref('')
 const stalenessMinutes = ref(60)
 
+const feeds = ref([])
+const chosenFeed = ref(null)
+const directoryProblem = ref('')
+
 const busy = ref(false)
 const error = ref('')
 const transactionId = ref('')
+
+async function loadFeeds() {
+  feeds.value = []
+  chosenFeed.value = null
+  directoryProblem.value = ''
+  try {
+    const directory = await fetchFeeds(props.network)
+    feeds.value = directory.feeds ?? []
+    directoryProblem.value = directory.problem ?? ''
+  } catch (e) {
+    directoryProblem.value = reasonFor(e)
+  }
+}
+
+function feedLabel(feed) {
+  if (!feed) {
+    return ''
+  }
+  const seen = feed.observedAt ? new Date(feed.observedAt).toLocaleString() : 'never'
+  return `${feed.feedName} — last attested ${seen}`
+}
+
+function chooseFeed(feed) {
+  if (!feed) {
+    return
+  }
+  feedPolicyId.value = feed.feedPolicyId ?? ''
+  feedName.value = feed.feedName ?? ''
+  subjectHex.value = feed.subjectHex ?? ''
+}
+
+watch(chosenFeed, chooseFeed)
+watch(() => props.network, loadFeeds)
+onMounted(loadFeeds)
 
 function millisOf(localDateTime) {
   const parsed = Date.parse(localDateTime)
@@ -65,8 +103,23 @@ async function lock() {
     <va-card-title>Lock a bounty</va-card-title>
     <va-card-content>
       <va-input v-model="ada" type="number" label="Reward (ADA)" />
+
+      <va-select
+        v-if="feeds.length"
+        v-model="chosenFeed"
+        :options="feeds"
+        :text-by="feedLabel"
+        track-by="feedPolicyId"
+        label="Feed the oracle publishes"
+        placeholder="pick one, or fill the fields below yourself"
+        clearable
+      />
+      <va-alert v-if="directoryProblem" color="warning" border="left" class="problem">
+        The oracle could not be asked which feeds it publishes, so enter one by hand: {{ directoryProblem }}
+      </va-alert>
+
       <va-input v-model="feedPolicyId" label="Feed policy id" placeholder="the oracle's feed token policy" />
-      <va-input v-model="feedName" label="Feed" placeholder="testsuite:acceptance" />
+      <va-input v-model="feedName" label="Feed" placeholder="testsuite:attest:cucumber" />
       <va-input v-model="subjectHex" label="Subject (hex)" placeholder="what is being attested to, such as a commit sha" />
       <va-input v-model="required" label="Result that pays out" placeholder="pass" />
       <va-input v-model="deadlineLocal" type="datetime-local" label="Deadline" />
