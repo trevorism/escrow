@@ -3,8 +3,7 @@ import { ref, watch } from 'vue'
 import WalletConnect from './WalletConnect.vue'
 import OpenBounties from './OpenBounties.vue'
 import LockBounty from './LockBounty.vue'
-import ClaimBounty from './ClaimBounty.vue'
-import RefundBounty from './RefundBounty.vue'
+import BountyAction from './BountyAction.vue'
 import { fetchScript, fetchOpenBounties, reasonFor } from '../bounties'
 
 const session = ref({ adapter: null, address: '', network: '' })
@@ -66,29 +65,34 @@ watch(
   <div class="board">
     <wallet-connect @connected="onConnected" />
 
-    <va-card v-if="script" class="panel">
-      <va-card-title>Where bounties live</va-card-title>
-      <va-card-content>
-        <p class="line address"><strong>Address</strong> {{ script.address }}</p>
-        <p class="line address"><strong>Validator</strong> {{ script.scriptHash }}</p>
-      </va-card-content>
-    </va-card>
-    <va-alert v-else-if="scriptError" color="danger" border="left" class="panel">{{ scriptError }}</va-alert>
+    <va-alert v-if="scriptError" color="danger" border="left" class="panel">{{ scriptError }}</va-alert>
 
     <template v-if="session.address">
       <open-bounties :bounties="bounties" :selected="selected" :loading="loading" :error="listError"
                      @select="select" @refresh="loadBounties" />
 
+      <bounty-action v-bind="session" :bounty="selected" @settled="loadBounties" />
+
       <lock-bounty v-bind="session" @locked="loadBounties" />
-      <claim-bounty v-bind="session" :bounty="selected" @claimed="loadBounties" />
-      <refund-bounty v-bind="session" :bounty="selected" @refunded="loadBounties" />
     </template>
+
+    <p v-if="script" class="where">
+      Bounties live at <span class="address">{{ script.address }}</span>,
+      validator <span class="address">{{ script.scriptHash }}</span>
+    </p>
   </div>
 </template>
 
 <style scoped>
 .board { padding-bottom: 3rem; }
 .panel { max-width: 720px; margin: 1rem auto; }
-.line { margin: 0.25rem 0; }
-.address { word-break: break-all; }
+.where {
+  max-width: 960px;
+  margin: 2rem auto 0;
+  font-size: 0.8rem;
+  line-height: 1.6;
+  color: #777;
+  text-align: center;
+}
+.address { font-family: monospace; word-break: break-all; }
 </style>

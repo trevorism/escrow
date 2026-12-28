@@ -36,6 +36,13 @@ const stalenessShorterThanTheOraclePublishes = computed(() => {
 
 const minutesBetweenPublishes = computed(() => Math.round(Number(minPublishIntervalMillis.value) / 60000))
 
+const editingFeedByHand = ref(false)
+const feedFieldsVisible = computed(() => editingFeedByHand.value || !chosenFeed.value)
+
+function shorten(value) {
+  return value && value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value
+}
+
 const busy = ref(false)
 const error = ref('')
 const transactionId = ref('')
@@ -72,6 +79,7 @@ function chooseFeed(feed) {
   feedPolicyId.value = feed.feedPolicyId ?? ''
   feedName.value = feed.feedName ?? ''
   subjectHex.value = feed.subjectHex ?? ''
+  editingFeedByHand.value = false
 }
 
 watch(chosenFeed, chooseFeed)
@@ -136,9 +144,19 @@ async function lock() {
         The oracle could not be asked which feeds it publishes, so enter one by hand: {{ directoryProblem }}
       </va-alert>
 
-      <va-input v-model="feedPolicyId" label="Feed policy id" placeholder="the oracle's feed token policy" />
-      <va-input v-model="feedName" label="Feed" placeholder="testsuite:attest:cucumber" />
-      <va-input v-model="subjectHex" label="Subject (hex)" placeholder="what is being attested to, such as a commit sha" />
+      <p v-if="!feedFieldsVisible" class="picked">
+        Subject <span class="mono">{{ shorten(subjectHex) }}</span>,
+        policy <span class="mono">{{ shorten(feedPolicyId) }}</span>
+        <va-button class="change" size="small" preset="secondary" @click="editingFeedByHand = true">
+          Change
+        </va-button>
+      </p>
+      <template v-else>
+        <va-input v-model="feedPolicyId" label="Feed policy id" placeholder="the oracle's feed token policy" />
+        <va-input v-model="feedName" label="Feed" placeholder="testsuite:attest:cucumber" />
+        <va-input v-model="subjectHex" label="Subject (hex)" placeholder="what is being attested to, such as a commit sha" />
+      </template>
+
       <va-input v-model="required" label="Result that pays out" placeholder="pass" />
       <va-input v-model="deadlineLocal" type="datetime-local" label="Deadline" />
       <va-input v-model="stalenessMinutes" type="number" label="Attestation may be this many minutes old" />
@@ -168,5 +186,8 @@ async function lock() {
 .panel { max-width: 720px; margin: 1rem auto; }
 .panel :deep(.va-input-wrapper) { margin-bottom: 0.75rem; }
 .go { margin-top: 0.5rem; }
+.picked { margin: 0 0 0.75rem; color: #555; }
+.mono { font-family: monospace; }
+.change { margin-left: 0.5rem; }
 .problem, .done { margin-top: 0.75rem; word-break: break-all; }
 </style>
