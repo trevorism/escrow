@@ -39,7 +39,7 @@ class OracleDirectory {
         }
     }
 
-    private String publisherOn(String networkName) {
+    private JsonNode publisherOn(String networkName) {
         JsonNode identity = read("${attestUrl}/api/oracle/publisher?network=${networkName}", "the oracle's identity")
         String keyHash = identity.path("keyHash").asText(null)
         if (!keyHash) {
@@ -49,16 +49,23 @@ class OracleDirectory {
         if (!KEY_HASH.matcher(keyHash).matches()) {
             throw new IllegalStateException("The oracle named a publisher that is not a key hash: ${keyHash}")
         }
-        return keyHash
+        return identity
     }
 
-    private FeedDirectory listed(String networkName, String keyHash) {
+    private FeedDirectory listed(String networkName, JsonNode identity) {
+        String keyHash = identity.path("keyHash").asText(null)
         JsonNode open = read("${attestUrl}/api/oracle/feeds?network=${networkName}&publisherKeyHash=${keyHash}",
                 "the oracle's open feeds")
         List<PublishedFeed> feeds = []
         open.each { JsonNode feed -> feeds << feedIn(feed) }
         return new FeedDirectory(network: networkName, publisherKeyHash: keyHash,
+                minBountyLovelace: atLeastNothing(identity, "minBountyLovelace"),
+                minPublishIntervalMillis: atLeastNothing(identity, "minPublishIntervalMillis"),
                 feeds: feeds.sort { PublishedFeed listed -> -listed.observedAt })
+    }
+
+    private static long atLeastNothing(JsonNode identity, String field) {
+        return Math.max(0L, identity.path(field).asLong(0L))
     }
 
     private static PublishedFeed feedIn(JsonNode feed) {
