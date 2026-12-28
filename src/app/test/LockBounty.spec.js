@@ -227,6 +227,50 @@ describe('LockBounty', () => {
     expect(wrapper.text()).not.toContain('at least 5 ADA')
   })
 
+  const SETTLEMENT_FEE = {
+    address: 'addr_test1platform',
+    feedPolicyId: ATTEST_FEED.feedPolicyId,
+    costLovelace: 600000,
+    marginBasisPoints: 100,
+    minimumLovelace: 1000000
+  }
+
+  it('tells the funder the settlement fee before they sign, and that it is kept either way', async () => {
+    fetchFeeds.mockResolvedValue({
+      network: 'preprod', feeds: [ATTEST_FEED], minBountyLovelace: 5000000, settlementFee: SETTLEMENT_FEE
+    })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = ATTEST_FEED
+    wrapper.vm.ada = 50
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('settlement fee of 1.1 ADA')
+    expect(wrapper.text()).toContain('kept whether or not the bounty is claimed')
+  })
+
+  it('shows no fee for a feed the platform does not service', async () => {
+    fetchFeeds.mockResolvedValue({
+      network: 'preprod', feeds: [ATTEST_FEED], minBountyLovelace: 5000000, settlementFee: SETTLEMENT_FEE
+    })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.feedPolicyId = 'aa'.repeat(28)
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('settlement fee')
+  })
+
+  it('shows no fee where the platform charges none', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [ATTEST_FEED], minBountyLovelace: 5000000 })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = ATTEST_FEED
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('settlement fee')
+  })
+
   it('an oracle that names no floor warns about nothing', async () => {
     fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [] })
     const wrapper = mountForm()

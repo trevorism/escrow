@@ -14,7 +14,7 @@ import com.trevorism.secure.Permissions
 import com.trevorism.secure.Roles
 import com.trevorism.secure.Secure
 import com.trevorism.service.BountyService
-import com.trevorism.service.OracleDirectory
+import com.trevorism.service.FeeSchedule
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Body
 import io.micronaut.http.annotation.Controller
@@ -29,19 +29,20 @@ class BountyController {
 
     private final BountyService bountyService
     private final TransactionSubmitter submitter
-    private final OracleDirectory oracleDirectory
+    private final FeeSchedule feeSchedule
 
-    BountyController(BountyService bountyService, TransactionSubmitter submitter, OracleDirectory oracleDirectory) {
+    BountyController(BountyService bountyService, TransactionSubmitter submitter, FeeSchedule feeSchedule) {
         this.bountyService = bountyService
         this.submitter = submitter
-        this.oracleDirectory = oracleDirectory
+        this.feeSchedule = feeSchedule
     }
 
     @Tag(name = "Bounty Operations")
-    @Operation(summary = "Feeds the oracle currently has open, so a funder can pick one instead of transcribing it")
+    @Operation(summary = "Feeds the oracle currently has open, and what locking against them costs up front, so a "
+            + "funder can pick one instead of transcribing it")
     @Get(value = "/feeds", produces = MediaType.APPLICATION_JSON)
     FeedDirectory feeds(@QueryValue(defaultValue = "preprod") String network) {
-        return oracleDirectory.on(network)
+        return feeSchedule.directoryOn(network)
     }
 
     @Tag(name = "Bounty Operations")

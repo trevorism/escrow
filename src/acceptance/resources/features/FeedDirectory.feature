@@ -10,6 +10,12 @@ Feature: The deployed service can see what the oracle has published
     And the feeds belong to a named publisher
     And a feed is offered with a policy id and a subject
 
+  Scenario: Preprod names what locking costs up front and pays it to the oracle itself
+    Given the escrow application is alive
+    When I ask which feeds a bounty can be locked against on "preprod"
+    Then the oracle was reachable
+    And a settlement fee is named and paid to the publisher's own address
+
   Scenario: An unknown network is refused before the oracle is asked
     Given the escrow application is alive
     When I ask which feeds a bounty can be locked against on "testnet-3"

@@ -14,6 +14,7 @@ import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.quicktx.ScriptTx
 import com.bloxbean.cardano.client.quicktx.Tx
 import com.bloxbean.cardano.client.transaction.spec.Transaction
+import com.trevorism.model.FeeOwed
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 import scalus.bloxbean.ScalusTransactionEvaluator
@@ -30,12 +31,16 @@ class BountyTransactionBuilder {
         this.contract = contract
     }
 
-    String prepareLock(String networkName, String funderAddress, BigDecimal ada, BountyDatum datum, long validToSlot) {
+    String prepareLock(String networkName, String funderAddress, BigDecimal ada, BountyDatum datum, long validToSlot,
+                       FeeOwed fee = null) {
         Network network = CardanoNetwork.resolve(networkName)
         CardanoNetwork.requireAddressOn("funder", funderAddress, network)
         Tx tx = new Tx()
                 .payToContract(contract.scriptAddress(network), Amount.lovelace(toLovelace(ada)), BountyCodec.toPlutusData(datum))
-                .from(funderAddress)
+        if (fee) {
+            tx.payToAddress(fee.address, Amount.lovelace(fee.lovelace))
+        }
+        tx.from(funderAddress)
         Transaction unsigned = quickTxBuilder(network).compose(tx).validTo(validToSlot).build()
         return unsigned.serializeToHex()
     }

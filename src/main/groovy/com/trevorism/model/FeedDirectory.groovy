@@ -11,6 +11,10 @@ class FeedDirectory {
     String network
     @Schema(description = "Publisher the feeds belong to; absent when the oracle could not be asked")
     String publisherKeyHash
+    @Schema(description = "The publisher's own address, where its settlement fee is paid")
+    String publisherAddress
+    @Schema(description = "What locking a bounty against this oracle's feeds costs up front; absent where no fee is charged")
+    SettlementFee settlementFee
     @Schema(description = "Feeds currently open, newest attestation first")
     List<PublishedFeed> feeds = []
     @Schema(description = "Smallest reward this oracle will attest for; 0 when it does not say")
