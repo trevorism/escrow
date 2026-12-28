@@ -17,9 +17,13 @@ const adapter = computed(() => wallets.value.find((w) => w.id === walletId.value
 const connected = computed(() => Boolean(address.value))
 
 function rescan() {
+  if (connected.value) {
+    return
+  }
   const previous = walletId.value
-  wallets.value = availableWallets()
-  if (!wallets.value.some((w) => w.id === previous)) {
+  const alreadyFound = new Map(wallets.value.map((wallet) => [wallet.id, wallet]))
+  wallets.value = availableWallets().map((found) => alreadyFound.get(found.id) ?? found)
+  if (!wallets.value.some((wallet) => wallet.id === previous)) {
     walletId.value = wallets.value.length ? wallets.value[0].id : null
   }
 }
@@ -30,17 +34,18 @@ onMounted(() => {
 })
 
 async function connect() {
-  if (!adapter.value) return
+  const connecting = adapter.value
+  if (!connecting) return
   busy.value = true
   error.value = ''
   try {
-    const session = await adapter.value.connect()
+    const session = await connecting.connect()
     if (!session.address) {
       throw new Error('That wallet did not share an address')
     }
     address.value = session.address
     network.value = networkFor(session.mainnet)
-    emit('connected', { adapter: adapter.value, address: address.value, network: network.value })
+    emit('connected', { adapter: connecting, address: address.value, network: network.value })
   } catch (e) {
     error.value = e.message || String(e)
   } finally {
