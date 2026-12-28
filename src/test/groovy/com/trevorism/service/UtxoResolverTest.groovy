@@ -67,9 +67,16 @@ class UtxoResolverTest {
 
     @Test
     void anAddressTheChainHasNeverSeenHoldsNothingRatherThanFailingTheLookup() {
-        Result<List<Utxo>> neverUsed = Result.error("Response Body is Empty").withValue([]).code(200)
+        Result<List<Utxo>> neverUsed = Result.error("Response Body is Empty").withValue([]).code(404)
 
         assertEquals([], UtxoResolver.outputsIn(neverUsed, OWNER))
+    }
+
+    @Test
+    void aRealNotFoundFromTheIndexerIsStillAFailureBecauseItMeansTheEndpointIsWrong() {
+        Result<List<Utxo>> wrongEndpoint = Result.error("Not Found").withValue([]).code(404)
+
+        assertThrows(IllegalStateException) { UtxoResolver.outputsIn(wrongEndpoint, OWNER) }
     }
 
     @Test

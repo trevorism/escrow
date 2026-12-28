@@ -22,7 +22,8 @@ class UtxoResolver {
     static final int MAX_FUNDING_INPUTS = 5
     static final int UTXO_PAGE_SIZE = 100
     static final int FIRST_PAGE = 1
-    static final int HTTP_OK = 200
+    static final int KOIOS_EMPTY_LIST_CODE = 404
+    static final String KOIOS_EMPTY_LIST_RESPONSE = "Response Body is Empty"
 
     Utxo resolve(Network network, String role, UtxoReference reference) {
         if (!reference?.txHash) {
@@ -116,7 +117,7 @@ class UtxoResolver {
     }
 
     private static boolean neverUsed(Result<List<Utxo>> result) {
-        return result.code == HTTP_OK
+        return result.code == KOIOS_EMPTY_LIST_CODE && result.response == KOIOS_EMPTY_LIST_RESPONSE
     }
 
     static boolean carriesTokens(Utxo utxo) {
