@@ -217,6 +217,76 @@ describe('LockBounty', () => {
     expect(wrapper.text()).not.toContain('once every 60 minutes')
   })
 
+  it('warns that nothing on chain can settle a window shorter than the newest attestation', async () => {
+    const observedAt = 1798400000000
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [{ ...ATTEST_FEED, observedAt }] })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
+    wrapper.vm.now = observedAt + 4 * 3600000
+    wrapper.vm.stalenessMinutes = 60
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('newest attestation for this feed is 4h old')
+    expect(wrapper.text()).toContain('nothing currently on chain can settle this bounty')
+    expect(wrapper.text()).toContain('when the suite')
+  })
+
+  it('leaves a window longer than the newest attestation alone', async () => {
+    const observedAt = 1798400000000
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [{ ...ATTEST_FEED, observedAt }] })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
+    wrapper.vm.now = observedAt + 4 * 3600000
+    wrapper.vm.stalenessMinutes = 300
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('nothing currently on chain')
+  })
+
+  it('names the observation age rather than the publish interval when both would fire', async () => {
+    const observedAt = 1798400000000
+    fetchFeeds.mockResolvedValue({
+      network: 'preprod',
+      feeds: [{ ...ATTEST_FEED, observedAt }],
+      minPublishIntervalMillis: 3600000
+    })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
+    wrapper.vm.now = observedAt + 4 * 3600000
+    wrapper.vm.stalenessMinutes = 60
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('nothing currently on chain can settle this bounty')
+    expect(wrapper.text()).not.toContain('republishes at most once')
+  })
+
+  it('falls back to the publish interval when the feed was typed in and its age is unknown', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minPublishIntervalMillis: 3600000 })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.feedName = 'testsuite:typed:by:hand'
+    wrapper.vm.stalenessMinutes = 60
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('republishes at most once every 60 minutes')
+  })
+
+  it('reports the age in minutes while it is still under an hour', async () => {
+    const observedAt = 1798400000000
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [{ ...ATTEST_FEED, observedAt }] })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
+    wrapper.vm.now = observedAt + 56 * 60000
+    wrapper.vm.stalenessMinutes = 30
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('56 minutes old')
+  })
+
   it('an oracle that names no floors warns about nothing', async () => {
     fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [] })
     const wrapper = mountForm()
