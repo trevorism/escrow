@@ -107,7 +107,7 @@ async function lock() {
   error.value = ''
   transactionId.value = ''
   try {
-    const unsigned = await prepareLock({
+    const request = {
       network: props.network,
       funderAddress: props.address,
       ada: Number(ada.value),
@@ -116,13 +116,21 @@ async function lock() {
       subjectHex: subjectHex.value.trim(),
       required: required.value.trim(),
       deadline: millisOf(deadlineLocal.value)
-    })
+    }
+    const unsigned = await prepareLock(request)
     const result = await signAndSubmit(props.adapter, props.network, unsigned.cborHex)
     if (!result.accepted) {
       throw new Error(result.message || 'The network refused the transaction')
     }
     transactionId.value = result.transactionId
-    emit('locked')
+    emit('locked', {
+      transactionId: result.transactionId,
+      lovelace: Math.round(request.ada * 1_000_000),
+      feedName: request.feedName,
+      subjectHex: request.subjectHex,
+      required: request.required,
+      deadline: request.deadline
+    })
   } catch (e) {
     error.value = reasonFor(e)
   } finally {

@@ -191,6 +191,8 @@ describe('BountyAction', () => {
 
     expect(claimed.emitted('settled')).toHaveLength(1)
     expect(reclaimed.emitted('settled')).toHaveLength(1)
+    expect(claimed.emitted('settled')[0][0]).toEqual({ kind: 'claim', transactionId: 'tx1', utxo: LIVE.utxo })
+    expect(reclaimed.emitted('settled')[0][0].kind).toBe('refund')
   })
 
   it('treats a node refusal as a failure rather than a success', async () => {

@@ -77,4 +77,72 @@ describe('OpenBounties', () => {
 
     expect(wrapper.emitted('refresh')).toHaveLength(1)
   })
+
+  const NOW = 1798477500000
+
+  const PENDING_LOCK = {
+    kind: 'lock', transactionId: 'lock-tx', submittedAt: NOW - 30000, lovelace: 50000000,
+    feedName: 'testsuite:attest:cucumber', subjectHex: '3635', required: 'pass', deadline: NOW + 3600000
+  }
+
+  it('shows a lock the chain has not indexed yet, instead of an empty board', () => {
+    const text = mountBoard({ bounties: [], pending: [PENDING_LOCK], now: NOW }).text()
+
+    expect(text).toContain('testsuite:attest:cucumber')
+    expect(text).toContain('50 ADA')
+    expect(text).toContain('Waiting for the chain')
+    expect(text).toContain('watching the chain')
+    expect(text).not.toContain('Nothing is locked here yet')
+  })
+
+  it('offers nothing to select on a lock that has not landed', () => {
+    const wrapper = mountBoard({ bounties: [], pending: [PENDING_LOCK], now: NOW })
+
+    expect(wrapper.text()).not.toContain('Select')
+  })
+
+  it('says when a lock is taking longer than it should', () => {
+    const text = mountBoard({ bounties: [], pending: [PENDING_LOCK], now: NOW + 11 * 60000 }).text()
+
+    expect(text).toContain('Still not on chain after 10 minutes')
+  })
+
+  it('marks a bounty whose claim was submitted, and will not let it be selected again', () => {
+    const claim = { kind: 'claim', transactionId: 'claim-tx', submittedAt: NOW, utxo: OPEN.utxo }
+    const wrapper = mountBoard({ pending: [claim], now: NOW })
+
+    expect(wrapper.text()).toContain('Claim submitted')
+    expect(wrapper.text()).not.toContain('Select')
+  })
+
+  it('marks a submitted refund as a refund', () => {
+    const refund = { kind: 'refund', transactionId: 'refund-tx', submittedAt: NOW, utxo: OPEN.utxo }
+
+    expect(mountBoard({ pending: [refund], now: NOW }).text()).toContain('Refund submitted')
+  })
+
+  it('shows a bounty that left the board as paid out, so it does not just vanish', () => {
+    const closed = [{ bounty: OPEN, kind: 'paid', transactionId: null, closedAt: NOW }]
+    const text = mountBoard({ bounties: [], closed, now: NOW }).text()
+
+    expect(text).toContain('Paid out')
+    expect(text).not.toContain('Nothing is locked here yet')
+  })
+
+  it('shows a refunded bounty as refunded', () => {
+    const closed = [{ bounty: OPEN, kind: 'refunded', transactionId: 'refund-tx', closedAt: NOW }]
+
+    expect(mountBoard({ bounties: [], closed, now: NOW }).text()).toContain('Refunded')
+  })
+
+  it('keeps the table up while it reloads, so polling does not make it flicker', () => {
+    const text = mountBoard({ loading: true }).text()
+
+    expect(text).toContain('testsuite:acceptance')
+    expect(text).not.toContain('Reading the escrow address')
+  })
+
+  it('says it is reading only when there is nothing to show yet', () => {
+    expect(mountBoard({ bounties: [], loading: true }).text()).toContain('Reading the escrow address')
+  })
 })

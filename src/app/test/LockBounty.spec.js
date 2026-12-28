@@ -58,6 +58,40 @@ describe('LockBounty', () => {
     expect(wrapper.text()).toContain('tx1')
   })
 
+  it('tells the board what it locked, so the board can show it before the chain does', async () => {
+    prepareLock.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
+    const wrapper = mountForm()
+    wrapper.vm.feedName = 'testsuite:acceptance'
+    wrapper.vm.subjectHex = 'abcd'
+    wrapper.vm.ada = 12.5
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button.go').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('locked')[0][0]).toEqual({
+      transactionId: 'tx1',
+      lovelace: 12500000,
+      feedName: 'testsuite:acceptance',
+      subjectHex: 'abcd',
+      required: 'pass',
+      deadline: Date.parse('2027-01-01T00:00')
+    })
+  })
+
+  it('tells the board nothing when the network refused the lock', async () => {
+    prepareLock.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: false, message: 'BadInputsUTxO' })
+    const wrapper = mountForm()
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button.go').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('locked')).toBeUndefined()
+  })
+
   it('will not build anything without a deadline', async () => {
     const wrapper = mountForm()
 

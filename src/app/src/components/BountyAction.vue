@@ -70,7 +70,11 @@ async function settle() {
       throw new Error(result.message || 'The network refused the transaction')
     }
     transactionId.value = result.transactionId
-    emit('settled')
+    emit('settled', {
+      kind: reclaiming.value ? 'refund' : 'claim',
+      transactionId: result.transactionId,
+      utxo: props.bounty.utxo
+    })
   } catch (e) {
     error.value = reasonFor(e)
   } finally {
