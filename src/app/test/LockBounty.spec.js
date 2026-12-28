@@ -49,7 +49,7 @@ describe('LockBounty', () => {
     wrapper.vm.deadlineLocal = '2027-01-01T00:00'
     wrapper.vm.stalenessMinutes = 30
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
     const request = prepareLock.mock.calls[0][0]
@@ -63,7 +63,7 @@ describe('LockBounty', () => {
   it('will not build anything without a deadline', async () => {
     const wrapper = mountForm()
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
     expect(prepareLock).not.toHaveBeenCalled()
@@ -75,7 +75,7 @@ describe('LockBounty', () => {
     const wrapper = mountForm()
     wrapper.vm.deadlineLocal = '2020-01-01T00:00'
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('must be in the future')
@@ -104,10 +104,45 @@ describe('LockBounty', () => {
     wrapper.vm.deadlineLocal = '2027-01-01T00:00'
     await flushPromises()
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
     expect(prepareLock.mock.calls[0][0].feedPolicyId).toBe(ATTEST_FEED.feedPolicyId)
+  })
+
+  it('a picked feed folds the three hex fields away rather than leaving them to be edited', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [ATTEST_FEED] })
+    const wrapper = mountForm()
+    await flushPromises()
+    const beforePicking = wrapper.findAll('input').length
+
+    wrapper.vm.chosenFeed = ATTEST_FEED
+    await flushPromises()
+
+    expect(wrapper.findAll('input').length).toBe(beforePicking - 3)
+    expect(wrapper.text()).toContain('Subject')
+    expect(wrapper.text()).toContain('policy')
+  })
+
+  it('the folded fields come back when a funder asks to change them', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [ATTEST_FEED] })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = ATTEST_FEED
+    await flushPromises()
+
+    await wrapper.find('button.change').trigger('click')
+
+    expect(wrapper.vm.feedFieldsVisible).toBe(true)
+    expect(wrapper.vm.feedPolicyId).toBe(ATTEST_FEED.feedPolicyId)
+  })
+
+  it('an oracle that cannot be asked leaves every field on screen to be typed into', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', problem: 'Could not reach the oracle', feeds: [] })
+    const wrapper = mountForm()
+    await flushPromises()
+
+    expect(wrapper.vm.feedFieldsVisible).toBe(true)
   })
 
   it('says how fresh a feed is, because a stale one pays nobody', () => {
@@ -135,7 +170,7 @@ describe('LockBounty', () => {
     wrapper.vm.feedPolicyId = 'aa'.repeat(28)
     wrapper.vm.deadlineLocal = '2027-01-01T00:00'
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('tx7')
@@ -203,7 +238,7 @@ describe('LockBounty', () => {
     wrapper.vm.ada = 2
     wrapper.vm.deadlineLocal = '2027-01-01T00:00'
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('tx3')
@@ -215,7 +250,7 @@ describe('LockBounty', () => {
     const wrapper = mountForm()
     wrapper.vm.deadlineLocal = '2027-01-01T00:00'
 
-    await wrapper.find('button').trigger('click')
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
     expect(wrapper.text()).toContain('ValueNotConservedUTxO')
