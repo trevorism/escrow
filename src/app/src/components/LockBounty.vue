@@ -16,7 +16,7 @@ const feedName = ref('')
 const subjectHex = ref('')
 const required = ref('pass')
 const deadlineLocal = ref('')
-const stalenessMinutes = ref(60)
+const stalenessMinutes = ref(1440)
 
 const feeds = ref([])
 const chosenFeed = ref(null)
@@ -95,8 +95,10 @@ function feedLabel(feed) {
   if (!feed) {
     return ''
   }
-  const seen = feed.observedAt ? new Date(feed.observedAt).toLocaleString() : 'never'
-  return `${feed.feedName} — last attested ${seen}`
+  if (!feed.observedAt) {
+    return `${feed.feedName} — never attested`
+  }
+  return `${feed.feedName} — test ran ${humanDuration(Math.max(0, now.value - Number(feed.observedAt)))} ago`
 }
 
 function chooseFeed(feed) {
