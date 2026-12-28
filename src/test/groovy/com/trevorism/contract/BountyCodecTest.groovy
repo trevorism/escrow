@@ -16,7 +16,7 @@ class BountyCodecTest {
     static final String AIKEN_DATUM_CBOR =
             "D8799F581C9493315CD92EB5D8C4304E67B7E16AE36D61D34502694657811A2C8E581C7BA76B4DA463398CE8DF18C" +
             "F9070B236E660583C23C9455E24A97874547465737473756974653A616363657074616E6365541F0C2A9B3D4E5F60" +
-            "718293A4B5C6D7E8F9A0B1C244706173731B0000019B76DAA8001A0036EE80FF"
+            "718293A4B5C6D7E8F9A0B1C244706173731B0000019B76DAA8001B0000019B717D5D80FF"
 
     static final String AIKEN_CLAIM_CBOR =
             "D8799FD8799F547465737473756974653A616363657074616E6365541F0C2A9B3D4E5F60718293A4B5C6D7E8F9A0B1" +
@@ -34,7 +34,7 @@ class BountyCodecTest {
                 subjectHex: "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
                 required: "pass",
                 deadline: 1767225600000L,
-                maxStaleness: 3600000L)
+                openedAt: 1767135600000L)
     }
 
     private static AttestationPayload payload() {
@@ -88,7 +88,7 @@ class BountyCodecTest {
         assertEquals("1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2", read.subjectHex)
         assertEquals("pass", read.required)
         assertEquals(1767225600000L, read.deadline)
-        assertEquals(3600000L, read.maxStaleness)
+        assertEquals(1767135600000L, read.openedAt)
     }
 
     @Test

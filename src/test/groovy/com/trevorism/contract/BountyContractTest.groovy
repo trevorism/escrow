@@ -8,7 +8,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue
 
 class BountyContractTest {
 
-    static final String AIKEN_SCRIPT_HASH = "b60be23e92ff5e9a65049ebebb3dd539def7e0299081f156402319a0"
+    static final String AIKEN_SCRIPT_HASH = "81f2942f697911ea7d0e8c98958c1db9419a7c4e7def853af988d4c6"
 
     private final BountyContract contract = new BountyContract()
 

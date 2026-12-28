@@ -28,7 +28,7 @@ pub type BountyDatum {
   subject: ByteArray,
   required: ByteArray,
   deadline: Int,
-  max_staleness: Int,
+  opened_at: Int,
 }
 
 pub type BountyRedeemer {

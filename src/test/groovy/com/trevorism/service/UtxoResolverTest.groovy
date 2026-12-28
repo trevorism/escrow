@@ -1,6 +1,7 @@
 package com.trevorism.service
 
 import com.bloxbean.cardano.client.api.model.Amount
+import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.backend.model.AssetAddress
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.common.model.Network
@@ -62,6 +63,35 @@ class UtxoResolverTest {
         StubbedResolver resolver = new StubbedResolver()
         resolver.available = available
         return resolver
+    }
+
+    @Test
+    void anAddressTheChainHasNeverSeenHoldsNothingRatherThanFailingTheLookup() {
+        Result<List<Utxo>> neverUsed = Result.error("Response Body is Empty").withValue([]).code(404)
+
+        assertEquals([], UtxoResolver.outputsIn(neverUsed, OWNER))
+    }
+
+    @Test
+    void aRealNotFoundFromTheIndexerIsStillAFailureBecauseItMeansTheEndpointIsWrong() {
+        Result<List<Utxo>> wrongEndpoint = Result.error("Not Found").withValue([]).code(404)
+
+        assertThrows(IllegalStateException) { UtxoResolver.outputsIn(wrongEndpoint, OWNER) }
+    }
+
+    @Test
+    void anIndexerThatIsNotAnsweringIsStillAFailure() {
+        Result<List<Utxo>> down = Result.error("Bad Gateway").withValue([]).code(502)
+
+        IllegalStateException thrown = assertThrows(IllegalStateException) { UtxoResolver.outputsIn(down, OWNER) }
+        assertTrue(thrown.message.contains("Bad Gateway"), thrown.message)
+    }
+
+    @Test
+    void aSuccessfulLookupHandsBackWhatItFound() {
+        Result<List<Utxo>> found = Result.success("OK").withValue([ada("aa", 5_000_000L)]).code(200)
+
+        assertEquals(1, UtxoResolver.outputsIn(found, OWNER).size())
     }
 
     @Test

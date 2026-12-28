@@ -11,5 +11,5 @@ class BountyDatum {
     String subjectHex
     String required
     long deadline
-    long maxStaleness
+    long openedAt
 }

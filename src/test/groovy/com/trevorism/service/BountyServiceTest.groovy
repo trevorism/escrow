@@ -42,7 +42,7 @@ class BountyServiceTest {
     static final long HOUR = 3_600_000L
     static final BountyContract CONTRACT = new BountyContract()
 
-    static BountyDatum datum(long deadline = NOW + HOUR, long maxStaleness = HOUR) {
+    static BountyDatum datum(long deadline = NOW + HOUR, long openedAt = NOW - HOUR) {
         return new BountyDatum(
                 funderKeyHash: FUNDER_KEY_HASH,
                 feedPolicyId: FEED_POLICY,
@@ -50,7 +50,7 @@ class BountyServiceTest {
                 subjectHex: SUBJECT,
                 required: "pass",
                 deadline: deadline,
-                maxStaleness: maxStaleness)
+                openedAt: openedAt)
     }
 
     static Utxo bountyUtxo(BountyDatum datum = datum()) {
@@ -208,12 +208,23 @@ class BountyServiceTest {
                 feedName: FEED_NAME,
                 subjectHex: SUBJECT,
                 required: "pass",
-                deadline: System.currentTimeMillis() + HOUR,
-                maxStaleness: HOUR))
+                deadline: System.currentTimeMillis() + HOUR))
 
         assertEquals("lockcbor", unsigned.cborHex)
         assertEquals("CARDANO_CBOR", unsigned.signingFormat)
         assertEquals(FUNDER_KEY_HASH, builder.locked.funderKeyHash)
+    }
+
+    @Test
+    void lockStampsTheBountyWithTheMomentItOpenedSoOnlyLaterEvidenceCanSettleIt() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder, new StubResolver())
+
+        service.prepareLock(new LockRequest(network: "preprod", funderAddress: FUNDER, ada: 50.0,
+                feedPolicyId: FEED_POLICY, feedName: FEED_NAME, subjectHex: SUBJECT, required: "pass",
+                deadline: System.currentTimeMillis() + HOUR))
+
+        assertEquals(NOW, builder.locked.openedAt)
     }
 
     @Test
@@ -229,8 +240,7 @@ class BountyServiceTest {
                     feedName: FEED_NAME,
                     subjectHex: SUBJECT,
                     required: "pass",
-                    deadline: System.currentTimeMillis() - HOUR,
-                    maxStaleness: HOUR))
+                    deadline: System.currentTimeMillis() - HOUR))
         }
     }
 
@@ -245,10 +255,10 @@ class BountyServiceTest {
     }
 
     @Test
-    void claimReadsTheDeadlineAndStalenessOffTheBountyRatherThanTheCaller() {
+    void claimReadsTheDeadlineOffTheBountyRatherThanTheCaller() {
         RecordingBuilder builder = new RecordingBuilder()
         BountyService service = new FixedClockService(builder,
-                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW + 60_000L, HOUR)),
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW + 60_000L)),
                               ("bb".repeat(32)): plainUtxo("bb".repeat(32)),
                               ("cc".repeat(32)): plainUtxo("cc".repeat(32))]))
 
@@ -260,7 +270,7 @@ class BountyServiceTest {
                 fundingUtxos: [reference("cc".repeat(32))],
                 payload: payload()))
 
-        assertEquals(ValidityWindow.forClaim(Networks.preprod(), NOW, NOW + 60_000L, NOW + HOUR).toSlot,
+        assertEquals(ValidityWindow.forClaim(Networks.preprod(), NOW, NOW + 60_000L).toSlot,
                 builder.claim.validToSlot)
         assertEquals(1, builder.claim.fundingUtxos.size())
     }
@@ -534,14 +544,37 @@ class BountyServiceTest {
     }
 
     @Test
-    void theStalenessWindowIsMeasuredFromThePublishedAttestation() {
+    void aClaimIsRefusedWhenTheNewestObservationWasMadeBeforeTheBountyOpened() {
         RecordingBuilder builder = new RecordingBuilder()
-        BountyService service = serviceReading(payload(NOW - HOUR + 60_000L), claimableResolver(), builder)
+        BountyService service = serviceReading(payload(NOW - HOUR - 1L), claimableResolver(), builder)
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareClaim(claimWithoutPayload())
+        }
+        assertTrue(thrown.message.contains("only evidence gathered since then"), thrown.message)
+        assertTrue(thrown.message.contains("the suite has to run again"), thrown.message)
+        assertEquals(null, builder.claim)
+    }
+
+    @Test
+    void anObservationMadeTheMomentTheBountyOpenedCanSettleIt() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = serviceReading(payload(NOW - HOUR), claimableResolver(), builder)
+
+        UnsignedTransaction unsigned = service.prepareClaim(claimWithoutPayload())
+
+        assertEquals("claimcbor", unsigned.cborHex)
+        assertEquals(NOW - HOUR, builder.claim.payload.observedAt)
+    }
+
+    @Test
+    void aQualifyingObservationDoesNotShortenTheClaimWindowHoweverOldItIs() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = serviceReading(payload(NOW - HOUR + 1L), claimableResolver(), builder)
 
         service.prepareClaim(claimWithoutPayload())
 
-        assertEquals(ValidityWindow.forClaim(Networks.preprod(), NOW, NOW + HOUR, NOW + 60_000L).toSlot,
-                builder.claim.validToSlot)
+        assertEquals(ValidityWindow.forClaim(Networks.preprod(), NOW, NOW + HOUR).toSlot, builder.claim.validToSlot)
     }
 
     static Utxo lockedUtxo(BountyDatum datum, String txHash, long lovelace = 50_000_000L) {
@@ -574,7 +607,7 @@ class BountyServiceTest {
         assertEquals(SUBJECT, open.first().subjectHex)
         assertEquals("pass", open.first().required)
         assertEquals(NOW + HOUR, open.first().deadline)
-        assertEquals(HOUR, open.first().maxStaleness)
+        assertEquals(NOW - HOUR, open.first().openedAt)
     }
 
     @Test

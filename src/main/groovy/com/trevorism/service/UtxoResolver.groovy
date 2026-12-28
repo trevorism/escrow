@@ -22,6 +22,8 @@ class UtxoResolver {
     static final int MAX_FUNDING_INPUTS = 5
     static final int UTXO_PAGE_SIZE = 100
     static final int FIRST_PAGE = 1
+    static final int KOIOS_EMPTY_LIST_CODE = 404
+    static final String KOIOS_EMPTY_LIST_RESPONSE = "Response Body is Empty"
 
     Utxo resolve(Network network, String role, UtxoReference reference) {
         if (!reference?.txHash) {
@@ -104,10 +106,18 @@ class UtxoResolver {
         } catch (Exception e) {
             throw new IllegalStateException("Could not look up the outputs at ${address}: ${e.message}", e)
         }
-        if (!result.isSuccessful()) {
-            throw new IllegalStateException("Could not look up the outputs at ${address}: ${result.response}")
+        return outputsIn(result, address)
+    }
+
+    static List<Utxo> outputsIn(Result<List<Utxo>> result, String address) {
+        if (result.isSuccessful() || neverUsed(result)) {
+            return result.value ?: []
         }
-        return result.value ?: []
+        throw new IllegalStateException("Could not look up the outputs at ${address}: ${result.response}")
+    }
+
+    private static boolean neverUsed(Result<List<Utxo>> result) {
+        return result.code == KOIOS_EMPTY_LIST_CODE && result.response == KOIOS_EMPTY_LIST_RESPONSE
     }
 
     static boolean carriesTokens(Utxo utxo) {

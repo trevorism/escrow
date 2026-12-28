@@ -25,7 +25,7 @@ class BountyCodec {
                 BytesPlutusData.of(HexUtil.decodeHexString(datum.subjectHex)),
                 BytesPlutusData.of(datum.required.getBytes(StandardCharsets.UTF_8)),
                 BigIntPlutusData.of(datum.deadline),
-                BigIntPlutusData.of(datum.maxStaleness))
+                BigIntPlutusData.of(datum.openedAt))
     }
 
     static BountyDatum deserialize(byte[] cbor) {
@@ -44,7 +44,7 @@ class BountyCodec {
                 subjectHex: HexUtil.encodeHexString(bytesAt(fields, 3)),
                 required: new String(bytesAt(fields, 4), StandardCharsets.UTF_8),
                 deadline: integerAt(fields, 5),
-                maxStaleness: integerAt(fields, 6))
+                openedAt: integerAt(fields, 6))
     }
 
     static BountyDatum fromUtxo(Utxo utxo) {

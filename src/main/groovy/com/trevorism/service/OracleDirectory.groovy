@@ -60,7 +60,6 @@ class OracleDirectory {
         open.each { JsonNode feed -> feeds << feedIn(feed) }
         return new FeedDirectory(network: networkName, publisherKeyHash: keyHash,
                 minBountyLovelace: atLeastNothing(identity, "minBountyLovelace"),
-                minPublishIntervalMillis: atLeastNothing(identity, "minPublishIntervalMillis"),
                 feeds: feeds.sort { PublishedFeed listed -> -listed.observedAt })
     }
 

@@ -22,8 +22,8 @@ class ValidityWindowTest {
     }
 
     @Test
-    void aClaimEndsAtTheTransactionLifetimeWhenNothingElseBinds() {
-        ValidityWindow window = ValidityWindow.forClaim(PREPROD, NOW, NOW + HOUR, NOW + HOUR)
+    void aClaimEndsAtTheTransactionLifetimeWhenTheDeadlineIsFurtherOff() {
+        ValidityWindow window = ValidityWindow.forClaim(PREPROD, NOW, NOW + HOUR)
 
         assertEquals(slotAt(NOW - ValidityWindow.CLOCK_SKEW_MILLIS), window.fromSlot)
         assertEquals(slotAt(NOW + ValidityWindow.LIFETIME_MILLIS), window.toSlot)
@@ -32,33 +32,24 @@ class ValidityWindowTest {
     @Test
     void aClaimEndsAtTheDeadlineWhenTheBountyExpiresSooner() {
         long deadline = NOW + 60_000L
-        ValidityWindow window = ValidityWindow.forClaim(PREPROD, NOW, deadline, NOW + HOUR)
+        ValidityWindow window = ValidityWindow.forClaim(PREPROD, NOW, deadline)
 
         assertEquals(slotAt(deadline), window.toSlot)
     }
 
     @Test
-    void aClaimEndsWhenTheAttestationGoesStaleIfThatComesFirst() {
-        long staleAfter = NOW + 30_000L
-        ValidityWindow window = ValidityWindow.forClaim(PREPROD, NOW, NOW + HOUR, staleAfter)
+    void aClaimAtTheDeadlineItselfIsStillAllowed() {
+        ValidityWindow window = ValidityWindow.forClaim(PREPROD, NOW, NOW)
 
-        assertEquals(slotAt(staleAfter), window.toSlot)
+        assertEquals(slotAt(NOW), window.toSlot)
     }
 
     @Test
     void aClaimAfterTheDeadlineSaysToRefundInstead() {
         IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
-            ValidityWindow.forClaim(PREPROD, NOW, NOW - HOUR, NOW + HOUR)
+            ValidityWindow.forClaim(PREPROD, NOW, NOW - 1L)
         }
         assertTrue(thrown.message.contains("refunded"), thrown.message)
-    }
-
-    @Test
-    void aClaimOnAStaleAttestationAsksForANewerOne() {
-        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
-            ValidityWindow.forClaim(PREPROD, NOW, NOW + HOUR, NOW - HOUR)
-        }
-        assertTrue(thrown.message.contains("newer"), thrown.message)
     }
 
     @Test

@@ -32,7 +32,7 @@ class BountyTransactionBuilderTest {
                 subjectHex: "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
                 required: "pass",
                 deadline: 1767225600000L,
-                maxStaleness: 3600000L)
+                openedAt: 1767135600000L)
     }
 
     private static class StubbedBuilder extends BountyTransactionBuilder {

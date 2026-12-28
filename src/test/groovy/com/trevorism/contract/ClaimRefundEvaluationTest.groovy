@@ -42,7 +42,7 @@ class ClaimRefundEvaluationTest {
     static final String SUBJECT = "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2"
 
     static final long OBSERVED_AT = 1767139200000L
-    static final long MAX_STALENESS = 3_600_000L
+    static final long OPENED_AT = OBSERVED_AT - 3_600_000L
     static final long DEADLINE = OBSERVED_AT + 86_400_000L
     static final BigInteger LOCKED = BigInteger.valueOf(50_000_000L)
 
@@ -61,7 +61,7 @@ class ClaimRefundEvaluationTest {
         return FEED_POLICY + HexUtil.encodeHexString(FEED_NAME.getBytes(StandardCharsets.UTF_8))
     }
 
-    private static BountyDatum bountyDatum() {
+    private static BountyDatum bountyDatum(long openedAt) {
         return new BountyDatum(
                 funderKeyHash: FUNDER_KEY_HASH,
                 feedPolicyId: FEED_POLICY,
@@ -69,7 +69,7 @@ class ClaimRefundEvaluationTest {
                 subjectHex: SUBJECT,
                 required: "pass",
                 deadline: DEADLINE,
-                maxStaleness: MAX_STALENESS)
+                openedAt: openedAt)
     }
 
     static AttestationPayload payload(String result = "pass", String payee = CLAIMANT) {
@@ -82,13 +82,14 @@ class ClaimRefundEvaluationTest {
                 nonceHex: "0102030405060708")
     }
 
-    static Utxo bountyUtxo() {
+    static Utxo bountyUtxo(long openedAt = OPENED_AT) {
         return Utxo.builder()
                 .txHash("aa".repeat(32))
                 .outputIndex(0)
                 .address(CONTRACT.scriptAddress(Networks.preprod()))
                 .amount([Amount.lovelace(LOCKED)])
-                .inlineDatum(HexUtil.encodeHexString(BountyCodec.serialize(BountyCodec.toPlutusData(bountyDatum()))))
+                .inlineDatum(HexUtil.encodeHexString(
+                        BountyCodec.serialize(BountyCodec.toPlutusData(bountyDatum(openedAt)))))
                 .build()
     }
 
@@ -155,9 +156,10 @@ class ClaimRefundEvaluationTest {
         }
     }
 
-    static ClaimContext claimContext(AttestationPayload payload, long nowMillis = OBSERVED_AT + 1000L) {
+    static ClaimContext claimContext(AttestationPayload payload, long nowMillis = OBSERVED_AT + 1000L,
+                                     Utxo bounty = bountyUtxo()) {
         return new ClaimContext(
-                bountyUtxo: bountyUtxo(),
+                bountyUtxo: bounty,
                 feedUtxo: feedUtxo(payload),
                 fundingUtxos: [spenderUtxo()],
                 payload: payload,
@@ -208,14 +210,40 @@ class ClaimRefundEvaluationTest {
     }
 
     @Test
-    void claimFailsWhenTheAttestationIsStale() {
+    void claimFailsWhenTheObservationWasMadeBeforeTheBountyOpened() {
+        AttestationPayload good = payload()
+        Utxo openedLater = bountyUtxo(OBSERVED_AT + 1L)
+        BountyTransactionBuilder builder =
+                new EvaluatingBuilder([openedLater, feedUtxo(good), spenderUtxo()])
+
+        assertRejectedByValidator {
+            builder.prepareClaim("preprod", claimContext(good, OBSERVED_AT + 60_000L, openedLater))
+        }
+    }
+
+    @Test
+    void claimStillPassesTheValidatorLongAfterTheQualifyingObservation() {
         AttestationPayload good = payload()
         BountyTransactionBuilder builder =
                 new EvaluatingBuilder([bountyUtxo(), feedUtxo(good), spenderUtxo()])
 
-        assertRejectedByValidator {
-            builder.prepareClaim("preprod", claimContext(good, OBSERVED_AT + MAX_STALENESS + 60_000L))
-        }
+        String cbor = builder.prepareClaim("preprod", claimContext(good, DEADLINE - 60_000L))
+
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+        assertTrue(transaction.witnessSet.redeemers[0].exUnits.mem > BigInteger.ZERO)
+    }
+
+    @Test
+    void claimPassesTheValidatorForAnObservationMadeTheMomentTheBountyOpened() {
+        AttestationPayload good = payload()
+        Utxo openedThen = bountyUtxo(OBSERVED_AT)
+        BountyTransactionBuilder builder =
+                new EvaluatingBuilder([openedThen, feedUtxo(good), spenderUtxo()])
+
+        String cbor = builder.prepareClaim("preprod", claimContext(good, OBSERVED_AT + 60_000L, openedThen))
+
+        assertTrue(Transaction.deserialize(HexUtil.decodeHexString(cbor)).witnessSet.redeemers[0].exUnits.mem
+                > BigInteger.ZERO)
     }
 
     @Test
