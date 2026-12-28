@@ -17,7 +17,8 @@ class OracleDirectoryTest {
     static final String POLICY = "1dc1eb0482c15bc3bc6b120fa00f9d47953e1cce4482a50c14c74a8f"
 
     static final String PUBLISHER = """{"configured":true,"network":"preprod","keyHash":"${KEY_HASH}",
-        "address":"addr_test1qqt490qlx0s8259e4yk2d9rxnv5qgmkq4nrz6n48tlljhu"}"""
+        "address":"addr_test1qqt490qlx0s8259e4yk2d9rxnv5qgmkq4nrz6n48tlljhu",
+        "minBountyLovelace":5000000,"minPublishIntervalMillis":3600000}"""
 
     static final String ONE_FEED = """[{"feedName":"testsuite:attest:cucumber","feedPolicyId":"${POLICY}",
         "observedAt":1798401555000,"sequence":1,"subjectHex":"36353931363433313231363134383438",
@@ -138,6 +139,37 @@ class OracleDirectoryTest {
 
         assertThrows(IllegalArgumentException) { directory.on("notanetwork") }
         assertTrue(directory.asked.isEmpty())
+    }
+
+    @Test
+    void whatTheOracleWillBotherToSettleTravelsWithTheFeedsSoAFunderSeesItBeforeLocking() {
+        FeedDirectory listed = serving().on("preprod")
+
+        assertEquals(5000000L, listed.minBountyLovelace)
+        assertEquals(3600000L, listed.minPublishIntervalMillis)
+    }
+
+    @Test
+    void anOlderOracleThatNamesNoFloorsIsTreatedAsHavingNoneRatherThanAsBroken() {
+        StubDirectory directory = serving("""{"configured":true,"network":"preprod","keyHash":"${KEY_HASH}"}""")
+
+        FeedDirectory listed = directory.on("preprod")
+
+        assertEquals(0L, listed.minBountyLovelace)
+        assertEquals(0L, listed.minPublishIntervalMillis)
+        assertEquals(1, listed.feeds.size())
+        assertNull(listed.problem)
+    }
+
+    @Test
+    void aNonsenseFloorIsFlattenedRatherThanWarnedAbout() {
+        StubDirectory directory = serving("""{"configured":true,"keyHash":"${KEY_HASH}",
+            "minBountyLovelace":-9,"minPublishIntervalMillis":"soon"}""")
+
+        FeedDirectory listed = directory.on("preprod")
+
+        assertEquals(0L, listed.minBountyLovelace)
+        assertEquals(0L, listed.minPublishIntervalMillis)
     }
 
     @Test

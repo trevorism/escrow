@@ -141,6 +141,74 @@ describe('LockBounty', () => {
     expect(wrapper.text()).toContain('tx7')
   })
 
+  it('warns when the reward is under what the oracle will attest for', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minBountyLovelace: 5000000 })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.ada = 2
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('at least 5 ADA')
+    expect(wrapper.text()).toContain('nothing will publish against it')
+  })
+
+  it('leaves a reward at the floor alone', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minBountyLovelace: 5000000 })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.ada = 5
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('at least 5 ADA')
+  })
+
+  it('warns when the claim window is shorter than the gap between publishes', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minPublishIntervalMillis: 3600000 })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.stalenessMinutes = 60
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('once every 60 minutes')
+  })
+
+  it('leaves a claim window longer than the gap between publishes alone', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minPublishIntervalMillis: 3600000 })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.stalenessMinutes = 61
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('once every 60 minutes')
+  })
+
+  it('an oracle that names no floors warns about nothing', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [] })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.ada = 0.1
+    wrapper.vm.stalenessMinutes = 1
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('only attests')
+    expect(wrapper.text()).not.toContain('republishes at most')
+  })
+
+  it('a bounty the oracle will not serve can still be locked, because the warning is advice', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minBountyLovelace: 5000000 })
+    prepareLock.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx3' })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.ada = 2
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('tx3')
+  })
+
   it('treats a node refusal as a failure rather than a success', async () => {
     prepareLock.mockResolvedValue({ cborHex: '84a3' })
     signAndSubmit.mockResolvedValue({ accepted: false, message: 'ValueNotConservedUTxO' })

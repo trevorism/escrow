@@ -13,6 +13,10 @@ class FeedDirectory {
     String publisherKeyHash
     @Schema(description = "Feeds currently open, newest attestation first")
     List<PublishedFeed> feeds = []
+    @Schema(description = "Smallest reward this oracle will attest for; 0 when it does not say")
+    long minBountyLovelace
+    @Schema(description = "Longest an attestation can go without being republished; 0 when the oracle does not say")
+    long minPublishIntervalMillis
     @Schema(description = "Why the oracle could not be asked, when it could not; a funder can still enter a feed by hand")
     String problem
 }

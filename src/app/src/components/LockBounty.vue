@@ -1,6 +1,6 @@
 <script setup>
-import { onMounted, ref, watch } from 'vue'
-import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl } from '../bounties'
+import { computed, onMounted, ref, watch } from 'vue'
+import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl, adaOf } from '../bounties'
 
 const props = defineProps({
   adapter: { type: Object, default: null },
@@ -21,6 +21,20 @@ const stalenessMinutes = ref(60)
 const feeds = ref([])
 const chosenFeed = ref(null)
 const directoryProblem = ref('')
+const minBountyLovelace = ref(0)
+const minPublishIntervalMillis = ref(0)
+
+const rewardTooSmallToAttest = computed(() => {
+  const floor = Number(minBountyLovelace.value)
+  return floor > 0 && Number(ada.value) * 1_000_000 < floor
+})
+
+const stalenessShorterThanTheOraclePublishes = computed(() => {
+  const interval = Number(minPublishIntervalMillis.value)
+  return interval > 0 && Number(stalenessMinutes.value) * 60000 <= interval
+})
+
+const minutesBetweenPublishes = computed(() => Math.round(Number(minPublishIntervalMillis.value) / 60000))
 
 const busy = ref(false)
 const error = ref('')
@@ -30,10 +44,14 @@ async function loadFeeds() {
   feeds.value = []
   chosenFeed.value = null
   directoryProblem.value = ''
+  minBountyLovelace.value = 0
+  minPublishIntervalMillis.value = 0
   try {
     const directory = await fetchFeeds(props.network)
     feeds.value = directory.feeds ?? []
     directoryProblem.value = directory.problem ?? ''
+    minBountyLovelace.value = directory.minBountyLovelace ?? 0
+    minPublishIntervalMillis.value = directory.minPublishIntervalMillis ?? 0
   } catch (e) {
     directoryProblem.value = reasonFor(e)
   }
@@ -124,6 +142,16 @@ async function lock() {
       <va-input v-model="required" label="Result that pays out" placeholder="pass" />
       <va-input v-model="deadlineLocal" type="datetime-local" label="Deadline" />
       <va-input v-model="stalenessMinutes" type="number" label="Attestation may be this many minutes old" />
+
+      <va-alert v-if="rewardTooSmallToAttest" color="warning" border="left" class="problem">
+        This oracle only attests for bounties of at least {{ adaOf(minBountyLovelace) }} ADA. A smaller reward can
+        still be locked, but nothing will publish against it, and the money comes back only at the deadline.
+      </va-alert>
+      <va-alert v-if="stalenessShorterThanTheOraclePublishes" color="warning" border="left" class="problem">
+        This oracle republishes at most once every {{ minutesBetweenPublishes }} minutes, so an attestation can be
+        that old by the time a claim is built. Allow more than {{ minutesBetweenPublishes }} minutes here, or a
+        claimant will keep finding the attestation too stale to spend.
+      </va-alert>
 
       <va-button class="go" :loading="busy" :disabled="!adapter" @click="lock">Lock and sign</va-button>
 
