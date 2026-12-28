@@ -1,10 +1,11 @@
 <script setup>
-import { ref, watch } from 'vue'
+import { computed, onUnmounted, ref, watch } from 'vue'
 import WalletConnect from './WalletConnect.vue'
 import OpenBounties from './OpenBounties.vue'
 import LockBounty from './LockBounty.vue'
 import BountyAction from './BountyAction.vue'
 import { fetchScript, fetchOpenBounties, reasonFor } from '../bounties'
+import { POLL_MILLIS, lockSubmitted, reconcile, sameUtxo, spendSubmitted } from '../pending'
 
 const session = ref({ adapter: null, address: '', network: '' })
 const script = ref(null)
@@ -15,6 +16,13 @@ const selected = ref(null)
 const loading = ref(false)
 const listError = ref('')
 
+const pending = ref([])
+const closed = ref([])
+const now = ref(Date.now())
+let poller = null
+
+const waitingOnTheChain = computed(() => pending.value.length > 0)
+
 async function onConnected(connected) {
   session.value = connected
 }
@@ -23,25 +31,51 @@ function select(bounty) {
   selected.value = bounty
 }
 
-function sameUtxo(one, other) {
-  return one?.utxo?.txHash === other?.utxo?.txHash && one?.utxo?.outputIndex === other?.utxo?.outputIndex
-}
-
 async function loadBounties() {
   const network = session.value.network
   if (!network) return
   loading.value = true
   listError.value = ''
   try {
-    bounties.value = await fetchOpenBounties(network)
-    selected.value = bounties.value.find((bounty) => sameUtxo(bounty, selected.value)) ?? null
+    const previous = bounties.value
+    const current = await fetchOpenBounties(network)
+    now.value = Date.now()
+    const settled = reconcile({ pending: pending.value, closed: closed.value }, previous, current, now.value)
+    pending.value = settled.pending
+    closed.value = settled.closed
+    bounties.value = current
+    selected.value = current.find((bounty) => sameUtxo(bounty.utxo, selected.value?.utxo)) ?? null
   } catch (e) {
     listError.value = reasonFor(e)
-    bounties.value = []
   } finally {
     loading.value = false
   }
 }
+
+function onLocked(lock) {
+  pending.value = [...pending.value, lockSubmitted(lock, Date.now())]
+  loadBounties()
+}
+
+function onSettled(spend) {
+  pending.value = [...pending.value, spendSubmitted(spend, Date.now())]
+  loadBounties()
+}
+
+function stopPolling() {
+  clearInterval(poller)
+  poller = null
+}
+
+watch(waitingOnTheChain, (waiting) => {
+  if (waiting && !poller) {
+    poller = setInterval(loadBounties, POLL_MILLIS)
+  } else if (!waiting) {
+    stopPolling()
+  }
+})
+
+onUnmounted(stopPolling)
 
 watch(
   () => session.value.network,
@@ -50,6 +84,8 @@ watch(
     scriptError.value = ''
     bounties.value = []
     selected.value = null
+    pending.value = []
+    closed.value = []
     if (!network) return
     try {
       script.value = await fetchScript(network)
@@ -68,12 +104,13 @@ watch(
     <va-alert v-if="scriptError" color="danger" border="left" class="panel">{{ scriptError }}</va-alert>
 
     <template v-if="session.address">
-      <open-bounties :bounties="bounties" :selected="selected" :loading="loading" :error="listError"
+      <open-bounties :bounties="bounties" :pending="pending" :closed="closed" :now="now"
+                     :network="session.network" :selected="selected" :loading="loading" :error="listError"
                      @select="select" @refresh="loadBounties" />
 
-      <bounty-action v-bind="session" :bounty="selected" @settled="loadBounties" />
+      <bounty-action v-bind="session" :bounty="selected" @settled="onSettled" />
 
-      <lock-bounty v-bind="session" @locked="loadBounties" />
+      <lock-bounty v-bind="session" @locked="onLocked" />
     </template>
 
     <p v-if="script" class="where">
