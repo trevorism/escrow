@@ -145,11 +145,36 @@ describe('LockBounty', () => {
     expect(wrapper.vm.feedFieldsVisible).toBe(true)
   })
 
-  it('says how fresh a feed is, because a stale one pays nobody', () => {
+  it('says how old the test run is, not when it was published, because that is what expires', () => {
     const wrapper = mountForm()
+    const observedAt = 1798400000000
+    wrapper.vm.now = observedAt + 4 * 3600000
 
-    expect(wrapper.vm.feedLabel(ATTEST_FEED)).toContain('testsuite:attest:cucumber')
-    expect(wrapper.vm.feedLabel(ATTEST_FEED)).toContain('last attested')
+    const label = wrapper.vm.feedLabel({ ...ATTEST_FEED, observedAt })
+
+    expect(label).toContain('testsuite:attest:cucumber')
+    expect(label).toContain('test ran 4h ago')
+  })
+
+  it('says so plainly when a feed has never been attested', () => {
+    expect(mountForm().vm.feedLabel({ ...ATTEST_FEED, observedAt: 0 })).toContain('never attested')
+  })
+
+  it('defaults to a claim window that does not trip its own warnings', async () => {
+    fetchFeeds.mockResolvedValue({
+      network: 'preprod',
+      feeds: [ATTEST_FEED],
+      minBountyLovelace: 5000000,
+      minPublishIntervalMillis: 3600000
+    })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt: wrapper.vm.now - 4 * 3600000 }
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('nothing currently on chain')
+    expect(wrapper.text()).not.toContain('republishes at most once')
+    expect(wrapper.text()).not.toContain('only attests for bounties')
   })
 
   it('an oracle that cannot be asked leaves the fields usable by hand', async () => {
