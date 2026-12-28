@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl, adaOf } from '../bounties'
 
 const props = defineProps({
@@ -16,39 +16,23 @@ const feedName = ref('')
 const subjectHex = ref('')
 const required = ref('pass')
 const deadlineLocal = ref('')
-const stalenessMinutes = ref(1440)
 
 const feeds = ref([])
 const chosenFeed = ref(null)
 const directoryProblem = ref('')
 const minBountyLovelace = ref(0)
-const minPublishIntervalMillis = ref(0)
 
 const rewardTooSmallToAttest = computed(() => {
   const floor = Number(minBountyLovelace.value)
   return floor > 0 && Number(ada.value) * 1_000_000 < floor
 })
 
-const now = ref(Date.now())
-let clock = null
+const editingFeedByHand = ref(false)
+const feedFieldsVisible = computed(() => editingFeedByHand.value || !chosenFeed.value)
 
-const claimWindowMillis = computed(() => Number(stalenessMinutes.value) * 60000)
-
-const newestObservationAge = computed(() => {
-  const observedAt = Number(chosenFeed.value?.observedAt ?? 0)
-  return observedAt > 0 ? Math.max(0, now.value - observedAt) : 0
-})
-
-const windowShorterThanTheNewestAttestation = computed(
-  () => newestObservationAge.value > 0 && claimWindowMillis.value <= newestObservationAge.value
-)
-
-const windowShorterThanTheOraclePublishes = computed(() => {
-  const interval = Number(minPublishIntervalMillis.value)
-  return (
-    !windowShorterThanTheNewestAttestation.value && interval > 0 && claimWindowMillis.value <= interval
-  )
-})
+function shorten(value) {
+  return value && value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value
+}
 
 function humanDuration(millis) {
   const minutes = Math.round(millis / 60000)
@@ -60,16 +44,6 @@ function humanDuration(millis) {
   return rest ? `${hours}h ${rest}m` : `${hours}h`
 }
 
-const observationAgeLabel = computed(() => humanDuration(newestObservationAge.value))
-const minutesBetweenPublishes = computed(() => Math.round(Number(minPublishIntervalMillis.value) / 60000))
-
-const editingFeedByHand = ref(false)
-const feedFieldsVisible = computed(() => editingFeedByHand.value || !chosenFeed.value)
-
-function shorten(value) {
-  return value && value.length > 16 ? `${value.slice(0, 8)}…${value.slice(-6)}` : value
-}
-
 const busy = ref(false)
 const error = ref('')
 const transactionId = ref('')
@@ -79,26 +53,24 @@ async function loadFeeds() {
   chosenFeed.value = null
   directoryProblem.value = ''
   minBountyLovelace.value = 0
-  minPublishIntervalMillis.value = 0
   try {
     const directory = await fetchFeeds(props.network)
     feeds.value = directory.feeds ?? []
     directoryProblem.value = directory.problem ?? ''
     minBountyLovelace.value = directory.minBountyLovelace ?? 0
-    minPublishIntervalMillis.value = directory.minPublishIntervalMillis ?? 0
   } catch (e) {
     directoryProblem.value = reasonFor(e)
   }
 }
 
-function feedLabel(feed) {
+function feedLabel(feed, asOf = Date.now()) {
   if (!feed) {
     return ''
   }
   if (!feed.observedAt) {
     return `${feed.feedName} — never attested`
   }
-  return `${feed.feedName} — test ran ${humanDuration(Math.max(0, now.value - Number(feed.observedAt)))} ago`
+  return `${feed.feedName} — suite last ran ${humanDuration(Math.max(0, asOf - Number(feed.observedAt)))} ago`
 }
 
 function chooseFeed(feed) {
@@ -113,11 +85,7 @@ function chooseFeed(feed) {
 
 watch(chosenFeed, chooseFeed)
 watch(() => props.network, loadFeeds)
-onMounted(() => {
-  loadFeeds()
-  clock = setInterval(() => { now.value = Date.now() }, 30000)
-})
-onUnmounted(() => clearInterval(clock))
+onMounted(loadFeeds)
 
 function millisOf(localDateTime) {
   const parsed = Date.parse(localDateTime)
@@ -140,8 +108,7 @@ async function lock() {
       feedName: feedName.value.trim(),
       subjectHex: subjectHex.value.trim(),
       required: required.value.trim(),
-      deadline: millisOf(deadlineLocal.value),
-      maxStaleness: Number(stalenessMinutes.value) * 60000
+      deadline: millisOf(deadlineLocal.value)
     })
     const result = await signAndSubmit(props.adapter, props.network, unsigned.cborHex)
     if (!result.accepted) {
@@ -192,22 +159,14 @@ async function lock() {
 
       <va-input v-model="required" label="Result that pays out" placeholder="pass" />
       <va-input v-model="deadlineLocal" type="datetime-local" label="Deadline" />
-      <va-input v-model="stalenessMinutes" type="number" label="Attestation may be this many minutes old" />
+      <p class="note">
+        Only a run of the suite after you lock can settle this bounty. Once one does, it stays claimable until the
+        deadline, so leave enough time for the suite to run again.
+      </p>
 
       <va-alert v-if="rewardTooSmallToAttest" color="warning" border="left" class="problem">
         This oracle only attests for bounties of at least {{ adaOf(minBountyLovelace) }} ADA. A smaller reward can
         still be locked, but nothing will publish against it, and the money comes back only at the deadline.
-      </va-alert>
-      <va-alert v-if="windowShorterThanTheNewestAttestation" color="warning" border="left" class="problem">
-        The newest attestation for this feed is {{ observationAgeLabel }} old, and this window is shorter than
-        that, so nothing currently on chain can settle this bounty. An attestation is stamped with when the
-        suite <em>ran</em>, not when it was published, so the suite has to run again and someone has to claim
-        within {{ stalenessMinutes }} minutes of that run.
-      </va-alert>
-      <va-alert v-else-if="windowShorterThanTheOraclePublishes" color="warning" border="left" class="problem">
-        This oracle republishes at most once every {{ minutesBetweenPublishes }} minutes, so an attestation can be
-        that old by the time a claim is built. Allow more than {{ minutesBetweenPublishes }} minutes here, or a
-        claimant will keep finding the attestation too stale to spend.
       </va-alert>
 
       <va-button class="go" :loading="busy" :disabled="!adapter" @click="lock">Lock and sign</va-button>
@@ -225,6 +184,7 @@ async function lock() {
 .panel { max-width: 720px; margin: 1rem auto; }
 .panel :deep(.va-input-wrapper) { margin-bottom: 0.75rem; }
 .go { margin-top: 0.5rem; }
+.note { margin: 0 0 0.75rem; color: #555; font-size: 0.9rem; }
 .picked { margin: 0 0 0.75rem; color: #555; }
 .mono { font-family: monospace; }
 .change { margin-left: 0.5rem; }

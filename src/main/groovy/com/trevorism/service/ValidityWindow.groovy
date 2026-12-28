@@ -21,13 +21,12 @@ class ValidityWindow {
         this.toSlot = toSlot
     }
 
-    static ValidityWindow forClaim(Network network, long nowMillis, long deadline, long staleAfter) {
-        long latest = [nowMillis + LIFETIME_MILLIS, deadline, staleAfter].min() as long
-        if (latest < nowMillis) {
-            throw new IllegalArgumentException(latest == deadline
-                    ? "This bounty expired at ${Instant.ofEpochMilli(deadline)} and can only be refunded now"
-                    : "This attestation went stale at ${Instant.ofEpochMilli(staleAfter)}; the oracle must publish a newer one")
+    static ValidityWindow forClaim(Network network, long nowMillis, long deadline) {
+        if (deadline < nowMillis) {
+            throw new IllegalArgumentException(
+                    "This bounty expired at ${Instant.ofEpochMilli(deadline)} and can only be refunded now")
         }
+        long latest = Math.min(nowMillis + LIFETIME_MILLIS, deadline)
         return new ValidityWindow(slotAt(network, nowMillis - CLOCK_SKEW_MILLIS), slotAt(network, latest))
     }
 

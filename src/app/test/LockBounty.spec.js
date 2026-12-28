@@ -47,7 +47,6 @@ describe('LockBounty', () => {
     const wrapper = mountForm()
     wrapper.vm.feedName = 'testsuite:acceptance'
     wrapper.vm.deadlineLocal = '2027-01-01T00:00'
-    wrapper.vm.stalenessMinutes = 30
 
     await wrapper.find('button.go').trigger('click')
     await flushPromises()
@@ -55,7 +54,6 @@ describe('LockBounty', () => {
     const request = prepareLock.mock.calls[0][0]
     expect(request.funderAddress).toBe('addr_test1x')
     expect(request.feedName).toBe('testsuite:acceptance')
-    expect(request.maxStaleness).toBe(1800000)
     expect(request.deadline).toBe(Date.parse('2027-01-01T00:00'))
     expect(wrapper.text()).toContain('tx1')
   })
@@ -145,36 +143,43 @@ describe('LockBounty', () => {
     expect(wrapper.vm.feedFieldsVisible).toBe(true)
   })
 
-  it('says how old the test run is, not when it was published, because that is what expires', () => {
-    const wrapper = mountForm()
+  it('says how long ago the suite last ran, so a funder can tell whether it runs at all', () => {
     const observedAt = 1798400000000
-    wrapper.vm.now = observedAt + 4 * 3600000
 
-    const label = wrapper.vm.feedLabel({ ...ATTEST_FEED, observedAt })
+    const label = mountForm().vm.feedLabel({ ...ATTEST_FEED, observedAt }, observedAt + 4 * 3600000)
 
     expect(label).toContain('testsuite:attest:cucumber')
-    expect(label).toContain('test ran 4h ago')
+    expect(label).toContain('suite last ran 4h ago')
+  })
+
+  it('reports a recent run in minutes rather than as zero hours', () => {
+    const observedAt = 1798400000000
+
+    expect(mountForm().vm.feedLabel({ ...ATTEST_FEED, observedAt }, observedAt + 56 * 60000)).toContain('56 minutes')
   })
 
   it('says so plainly when a feed has never been attested', () => {
     expect(mountForm().vm.feedLabel({ ...ATTEST_FEED, observedAt: 0 })).toContain('never attested')
   })
 
-  it('defaults to a claim window that does not trip its own warnings', async () => {
-    fetchFeeds.mockResolvedValue({
-      network: 'preprod',
-      feeds: [ATTEST_FEED],
-      minBountyLovelace: 5000000,
-      minPublishIntervalMillis: 3600000
-    })
+  it('asks for no claim window, because any run after locking settles the bounty until the deadline', () => {
     const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt: wrapper.vm.now - 4 * 3600000 }
+
+    expect(wrapper.vm.stalenessMinutes).toBeUndefined()
+    expect(wrapper.text()).toContain('Only a run of the suite after you lock can settle this bounty')
+    expect(wrapper.text()).toContain('stays claimable until the deadline')
+  })
+
+  it('sends no staleness bound in the lock request', async () => {
+    prepareLock.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx2' })
+    const wrapper = mountForm()
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button.go').trigger('click')
     await flushPromises()
 
-    expect(wrapper.text()).not.toContain('nothing currently on chain')
-    expect(wrapper.text()).not.toContain('republishes at most once')
-    expect(wrapper.text()).not.toContain('only attests for bounties')
+    expect(prepareLock.mock.calls[0][0]).not.toHaveProperty('maxStaleness')
   })
 
   it('an oracle that cannot be asked leaves the fields usable by hand', async () => {
@@ -222,106 +227,14 @@ describe('LockBounty', () => {
     expect(wrapper.text()).not.toContain('at least 5 ADA')
   })
 
-  it('warns when the claim window is shorter than the gap between publishes', async () => {
-    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minPublishIntervalMillis: 3600000 })
-    const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.stalenessMinutes = 60
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('once every 60 minutes')
-  })
-
-  it('leaves a claim window longer than the gap between publishes alone', async () => {
-    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minPublishIntervalMillis: 3600000 })
-    const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.stalenessMinutes = 61
-    await flushPromises()
-
-    expect(wrapper.text()).not.toContain('once every 60 minutes')
-  })
-
-  it('warns that nothing on chain can settle a window shorter than the newest attestation', async () => {
-    const observedAt = 1798400000000
-    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [{ ...ATTEST_FEED, observedAt }] })
-    const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
-    wrapper.vm.now = observedAt + 4 * 3600000
-    wrapper.vm.stalenessMinutes = 60
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('newest attestation for this feed is 4h old')
-    expect(wrapper.text()).toContain('nothing currently on chain can settle this bounty')
-    expect(wrapper.text()).toContain('when the suite')
-  })
-
-  it('leaves a window longer than the newest attestation alone', async () => {
-    const observedAt = 1798400000000
-    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [{ ...ATTEST_FEED, observedAt }] })
-    const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
-    wrapper.vm.now = observedAt + 4 * 3600000
-    wrapper.vm.stalenessMinutes = 300
-    await flushPromises()
-
-    expect(wrapper.text()).not.toContain('nothing currently on chain')
-  })
-
-  it('names the observation age rather than the publish interval when both would fire', async () => {
-    const observedAt = 1798400000000
-    fetchFeeds.mockResolvedValue({
-      network: 'preprod',
-      feeds: [{ ...ATTEST_FEED, observedAt }],
-      minPublishIntervalMillis: 3600000
-    })
-    const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
-    wrapper.vm.now = observedAt + 4 * 3600000
-    wrapper.vm.stalenessMinutes = 60
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('nothing currently on chain can settle this bounty')
-    expect(wrapper.text()).not.toContain('republishes at most once')
-  })
-
-  it('falls back to the publish interval when the feed was typed in and its age is unknown', async () => {
-    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minPublishIntervalMillis: 3600000 })
-    const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.feedName = 'testsuite:typed:by:hand'
-    wrapper.vm.stalenessMinutes = 60
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('republishes at most once every 60 minutes')
-  })
-
-  it('reports the age in minutes while it is still under an hour', async () => {
-    const observedAt = 1798400000000
-    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [{ ...ATTEST_FEED, observedAt }] })
-    const wrapper = mountForm()
-    await flushPromises()
-    wrapper.vm.chosenFeed = { ...ATTEST_FEED, observedAt }
-    wrapper.vm.now = observedAt + 56 * 60000
-    wrapper.vm.stalenessMinutes = 30
-    await flushPromises()
-
-    expect(wrapper.text()).toContain('56 minutes old')
-  })
-
-  it('an oracle that names no floors warns about nothing', async () => {
+  it('an oracle that names no floor warns about nothing', async () => {
     fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [] })
     const wrapper = mountForm()
     await flushPromises()
     wrapper.vm.ada = 0.1
-    wrapper.vm.stalenessMinutes = 1
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('only attests')
-    expect(wrapper.text()).not.toContain('republishes at most')
   })
 
   it('a bounty the oracle will not serve can still be locked, because the warning is advice', async () => {

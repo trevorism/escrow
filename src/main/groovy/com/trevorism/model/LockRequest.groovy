@@ -21,8 +21,7 @@ class LockRequest {
     String subjectHex
     @Schema(description = "The attestation result that releases the reward", example = "pass")
     String required
-    @Schema(description = "Posix millis after which the funder may reclaim the reward")
+    @Schema(description = "Posix millis after which the funder may reclaim the reward; any attestation observed "
+            + "between locking and this moment can claim it")
     long deadline
-    @Schema(description = "How old, in millis, an attestation may be and still be claimable")
-    long maxStaleness
 }

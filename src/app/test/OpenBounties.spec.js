@@ -19,7 +19,7 @@ const OPEN = {
   subjectHex: 'a1b2c3d4e5f60718293a4b5c6d7e8f90a1b2c3d4',
   required: 'pass',
   deadline: 1798419877000,
-  maxStaleness: 86400000,
+  openedAt: 1798400000000,
   expired: false
 }
 

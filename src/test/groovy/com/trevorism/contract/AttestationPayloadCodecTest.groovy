@@ -108,7 +108,7 @@ class AttestationPayloadCodecTest {
     void deserializeRecoversAScriptPayee() {
         AttestationPayload toAScript = payload()
         toAScript.payeeAddress = AddressProvider.getEntAddress(
-                Credential.fromScript("b60be23e92ff5e9a65049ebebb3dd539def7e0299081f156402319a0"), Networks.preprod()).toBech32()
+                Credential.fromScript("81f2942f697911ea7d0e8c98958c1db9419a7c4e7def853af988d4c6"), Networks.preprod()).toBech32()
         byte[] serialized = AttestationPayloadCodec.serialize(toAScript)
 
         assertEquals(toAScript.payeeAddress, AttestationPayloadCodec.deserialize(serialized, Networks.preprod()).payeeAddress)

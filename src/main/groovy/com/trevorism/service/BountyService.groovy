@@ -23,6 +23,7 @@ import com.trevorism.model.UtxoReference
 import groovy.transform.TypeChecked
 
 import java.nio.charset.StandardCharsets
+import java.time.Instant
 import jakarta.inject.Singleton
 
 @Singleton
@@ -75,13 +76,14 @@ class BountyService {
                 subjectHex: datum.subjectHex,
                 required: datum.required,
                 deadline: datum.deadline,
-                maxStaleness: datum.maxStaleness,
+                openedAt: datum.openedAt,
                 expired: asOf > datum.deadline)
     }
 
     UnsignedTransaction prepareLock(LockRequest request) {
         Network network = CardanoNetwork.resolve(request.network)
         CardanoNetwork.requireAddressOn("funder", request.funderAddress, network)
+        long openedAt = now()
         BountyDatum datum = new BountyDatum(
                 funderKeyHash: paymentKeyHashOf(request.funderAddress),
                 feedPolicyId: request.feedPolicyId,
@@ -89,9 +91,9 @@ class BountyService {
                 subjectHex: request.subjectHex,
                 required: request.required,
                 deadline: request.deadline,
-                maxStaleness: request.maxStaleness)
+                openedAt: openedAt)
         requireFutureDeadline(request.deadline)
-        ValidityWindow window = ValidityWindow.forLock(network, now())
+        ValidityWindow window = ValidityWindow.forLock(network, openedAt)
         String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot)
         return unsigned(cbor, request.network)
     }
@@ -103,8 +105,7 @@ class BountyService {
         Utxo feedUtxo = feed(network, request.feedUtxo, datum)
         AttestationPayload payload = request.payload ?: attestations.readFrom(network, feedUtxo)
         requireSatisfies(datum, payload)
-        ValidityWindow window = ValidityWindow.forClaim(network, now(), datum.deadline,
-                payload.observedAt + datum.maxStaleness)
+        ValidityWindow window = ValidityWindow.forClaim(network, now(), datum.deadline)
 
         ClaimContext context = new ClaimContext(
                 bountyUtxo: bountyUtxo,
@@ -165,6 +166,12 @@ class BountyService {
         if (payload.result != datum.required) {
             throw new IllegalArgumentException(
                     "This bounty pays for a result of '${datum.required}' but the feed currently attests '${payload.result}'")
+        }
+        if (payload.observedAt < datum.openedAt) {
+            throw new IllegalArgumentException(
+                    "This bounty opened at ${Instant.ofEpochMilli(datum.openedAt)} and only evidence gathered since " +
+                            "then can settle it, but the feed's newest observation is from " +
+                            "${Instant.ofEpochMilli(payload.observedAt)}; the suite has to run again")
         }
     }
 

@@ -146,7 +146,6 @@ class OracleDirectoryTest {
         FeedDirectory listed = serving().on("preprod")
 
         assertEquals(5000000L, listed.minBountyLovelace)
-        assertEquals(3600000L, listed.minPublishIntervalMillis)
     }
 
     @Test
@@ -156,7 +155,6 @@ class OracleDirectoryTest {
         FeedDirectory listed = directory.on("preprod")
 
         assertEquals(0L, listed.minBountyLovelace)
-        assertEquals(0L, listed.minPublishIntervalMillis)
         assertEquals(1, listed.feeds.size())
         assertNull(listed.problem)
     }
@@ -164,12 +162,17 @@ class OracleDirectoryTest {
     @Test
     void aNonsenseFloorIsFlattenedRatherThanWarnedAbout() {
         StubDirectory directory = serving("""{"configured":true,"keyHash":"${KEY_HASH}",
-            "minBountyLovelace":-9,"minPublishIntervalMillis":"soon"}""")
+            "minBountyLovelace":-9}""")
 
-        FeedDirectory listed = directory.on("preprod")
+        assertEquals(0L, directory.on("preprod").minBountyLovelace)
+    }
 
-        assertEquals(0L, listed.minBountyLovelace)
-        assertEquals(0L, listed.minPublishIntervalMillis)
+    @Test
+    void aFloorThatIsNotANumberIsFlattenedRatherThanWarnedAbout() {
+        StubDirectory directory = serving("""{"configured":true,"keyHash":"${KEY_HASH}",
+            "minBountyLovelace":"plenty"}""")
+
+        assertEquals(0L, directory.on("preprod").minBountyLovelace)
     }
 
     @Test

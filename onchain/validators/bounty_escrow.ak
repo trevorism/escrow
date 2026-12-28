@@ -68,7 +68,7 @@ validator bounty_escrow {
           payload_matches(payload, attestation),
           satisfies(payload, bounty),
           now <= bounty.deadline,
-          attestation.observed_at + bounty.max_staleness >= now,
+          attestation.observed_at >= bounty.opened_at,
           paid_to(self.outputs, payload.payee) >= locked,
         }
       }
@@ -118,7 +118,7 @@ fn base_bounty() -> BountyDatum {
     subject: commit,
     required: "pass",
     deadline: 10_000,
-    max_staleness: 2_000,
+    opened_at: 4_000,
   }
 }
 
@@ -253,14 +253,32 @@ test claim_rejects_tampered_payee() {
   )
 }
 
-test claim_rejects_stale_attestation() {
-  let payload = AttestationPayload { ..base_payload(), observed_at: 1 }
-  let stale = AttestationDatum { ..attestation_for(payload), observed_at: 1 }
-  let bounty_now = 9_000
-  !call(
+fn claim_observed_at(observed_at: Int, now: Int) -> Bool {
+  let payload = AttestationPayload { ..base_payload(), observed_at }
+  call(
     Claim { payload },
-    claim_tx(stale, [payment(payee_address, reward)], bounty_now),
+    claim_tx(attestation_for(payload), [payment(payee_address, reward)], now),
   )
+}
+
+test claim_rejects_an_attestation_observed_before_the_bounty_opened() {
+  !claim_observed_at(1, 6_000)
+}
+
+test claim_rejects_an_observation_a_moment_before_the_bounty_opened() {
+  !claim_observed_at(3_999, 6_000)
+}
+
+test claim_accepts_an_observation_made_the_moment_the_bounty_opened() {
+  claim_observed_at(4_000, 6_000)
+}
+
+test claim_still_pays_long_after_the_qualifying_observation() {
+  claim_observed_at(4_001, 9_999)
+}
+
+test claim_pays_at_the_deadline_itself() {
+  claim_observed_at(5_000, 10_000)
 }
 
 test claim_rejects_after_deadline() {
@@ -393,7 +411,7 @@ fn vector_bounty() -> BountyDatum {
     subject: #"1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2",
     required: "pass",
     deadline: 1767225600000,
-    max_staleness: 3600000,
+    opened_at: 1767135600000,
   }
 }
 
@@ -422,7 +440,7 @@ fn vector_claim() -> BountyRedeemer {
 }
 
 test bounty_datum_wire_format_is_pinned() {
-  cbor.serialise(vector_bounty()) == #"d8799f581c9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e581c7ba76b4da463398ce8df18cf9070b236e660583c23c9455e24a97874547465737473756974653a616363657074616e6365541f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c244706173731b0000019b76daa8001a0036ee80ff"
+  cbor.serialise(vector_bounty()) == #"d8799f581c9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e581c7ba76b4da463398ce8df18cf9070b236e660583c23c9455e24a97874547465737473756974653a616363657074616e6365541f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c244706173731b0000019b76daa8001b0000019b717d5d80ff"
 }
 
 test claim_redeemer_wire_format_is_pinned() {
