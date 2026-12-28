@@ -15,6 +15,7 @@ import com.trevorism.contract.ClaimContext
 import com.trevorism.contract.RefundContext
 import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
+import com.trevorism.model.FeeOwed
 import com.trevorism.model.LockRequest
 import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
@@ -37,13 +38,15 @@ class BountyService {
     private final BountyTransactionBuilder builder
     private final UtxoResolver resolver
     private final PublishedAttestationReader attestations
+    private final FeeSchedule feeSchedule
 
     BountyService(BountyContract contract, BountyTransactionBuilder builder, UtxoResolver resolver,
-                  PublishedAttestationReader attestations) {
+                  PublishedAttestationReader attestations, FeeSchedule feeSchedule) {
         this.contract = contract
         this.builder = builder
         this.resolver = resolver
         this.attestations = attestations
+        this.feeSchedule = feeSchedule
     }
 
     BountyScript describe(String networkName) {
@@ -94,7 +97,9 @@ class BountyService {
                 openedAt: openedAt)
         requireFutureDeadline(request.deadline)
         ValidityWindow window = ValidityWindow.forLock(network, openedAt)
-        String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot)
+        FeeOwed fee = feeSchedule.owedFor(request.network, request.feedPolicyId,
+                BountyTransactionBuilder.toLovelace(request.ada))
+        String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot, fee)
         return unsigned(cbor, request.network)
     }
 

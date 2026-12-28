@@ -13,6 +13,7 @@ import com.bloxbean.cardano.client.common.model.Networks
 import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.transaction.spec.Transaction
 import com.bloxbean.cardano.client.util.HexUtil
+import com.trevorism.model.FeeOwed
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
@@ -93,6 +94,30 @@ class BountyTransactionBuilderTest {
         assertTrue(locked != null, "expected an output to the bounty script address")
         assertEquals(BigInteger.valueOf(50_000_000L), locked.value.coin)
         assertTrue(locked.inlineDatum != null, "the locked output must carry an inline datum")
+    }
+
+    static final String PLATFORM =
+            "addr_test1qqt490qlx0s8259e4yk2d9rxnv5qgmkq4nrz6n48tlljhuq90y0vqkxpry20pkv2sd7rw26ezkde85jswcahr2k0zpdq3u2ehc"
+
+    @Test
+    void aLockOwingASettlementFeePaysItAlongsideTheFullReward() {
+        FeeOwed fee = new FeeOwed(address: PLATFORM, lovelace: BigInteger.valueOf(1_100_000L))
+
+        String cbor = builder.prepareLock("preprod", FUNDER, new BigDecimal("50"), datum(), 100_000L, fee)
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+
+        String scriptAddress = new BountyContract().scriptAddress(Networks.preprod())
+        assertEquals(BigInteger.valueOf(50_000_000L), transaction.body.outputs.find { it.address == scriptAddress }.value.coin)
+        assertEquals(BigInteger.valueOf(1_100_000L), transaction.body.outputs.find { it.address == PLATFORM }.value.coin)
+    }
+
+    @Test
+    void aLockOwingNoFeePaysOnlyTheScriptAndTheFundersChange() {
+        String cbor = builder.prepareLock("preprod", FUNDER, new BigDecimal("50"), datum(), 100_000L)
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+
+        String scriptAddress = new BountyContract().scriptAddress(Networks.preprod())
+        assertEquals([scriptAddress, FUNDER] as Set, transaction.body.outputs.collect { it.address } as Set)
     }
 
     @Test

@@ -11,6 +11,8 @@ import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.service.BountyService
+import com.trevorism.service.FeeSchedule
+import com.trevorism.service.SettlementFeeTerms
 import com.trevorism.service.OracleDirectory
 import com.trevorism.service.PublishedAttestationReader
 import com.trevorism.service.TransactionSubmitter
@@ -27,7 +29,7 @@ class BountyControllerTest {
 
     static class StubService extends BountyService {
         StubService() {
-            super(new BountyContract(), null, new UtxoResolver(), new PublishedAttestationReader())
+            super(new BountyContract(), null, new UtxoResolver(), new PublishedAttestationReader(), null)
         }
 
         @Override
@@ -62,7 +64,7 @@ class BountyControllerTest {
         }
     }
 
-    private final BountyController controller = new BountyController(new StubService(), new StubSubmitter(), new OracleDirectory("https://attest.project.trevorism.com"))
+    private final BountyController controller = new BountyController(new StubService(), new StubSubmitter(), new FeeSchedule(new OracleDirectory("https://attest.project.trevorism.com"), new SettlementFeeTerms("", 600000L, 100L, 1000000L)))
 
     @Test
     void scriptReportsWhereBountiesLive() {
@@ -87,7 +89,7 @@ class BountyControllerTest {
     @Test
     void theRealServiceStillAnswersTheScriptQuery() {
         BountyContract contract = new BountyContract()
-        BountyService service = new BountyService(contract, null, new UtxoResolver(), new PublishedAttestationReader())
+        BountyService service = new BountyService(contract, null, new UtxoResolver(), new PublishedAttestationReader(), null)
 
         assertEquals(contract.scriptAddress(Networks.preprod()), service.describe("preprod").address)
     }

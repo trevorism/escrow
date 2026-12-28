@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axios from 'axios'
-import { fetchScript, prepareClaim, signAndSubmit, reasonFor, networkFor, explorerUrl } from '../src/bounties'
+import { fetchScript, prepareClaim, signAndSubmit, reasonFor, networkFor, explorerUrl, settlementFeeOwed } from '../src/bounties'
 
 vi.mock('axios', () => ({
   default: { get: vi.fn(), post: vi.fn() }
@@ -60,5 +60,25 @@ describe('bounties', () => {
   it('links to the explorer for the network the transaction was submitted to', () => {
     expect(explorerUrl('mainnet', 'tx1')).toBe('https://cardanoscan.io/transaction/tx1')
     expect(explorerUrl('preprod', 'tx1')).toBe('https://preprod.cardanoscan.io/transaction/tx1')
+  })
+
+  const FEE = {
+    feedPolicyId: '1dc1eb0482c15bc3bc6b120fa00f9d47953e1cce4482a50c14c74a8f',
+    costLovelace: 600000,
+    marginBasisPoints: 100,
+    minimumLovelace: 1000000
+  }
+
+  it('computes the settlement fee exactly as the server does', () => {
+    expect(settlementFeeOwed(FEE, FEE.feedPolicyId, 50_000_000, 5_000_000)).toBe(1_100_000)
+    expect(settlementFeeOwed(FEE, FEE.feedPolicyId, 1_000_000_000, 5_000_000)).toBe(10_600_000)
+    expect(settlementFeeOwed(FEE, FEE.feedPolicyId, 5_000_000, 5_000_000)).toBe(1_000_000)
+  })
+
+  it('charges nothing for a bounty the platform will not service', () => {
+    expect(settlementFeeOwed(FEE, 'aa'.repeat(28), 50_000_000, 5_000_000)).toBe(0)
+    expect(settlementFeeOwed(FEE, FEE.feedPolicyId, 4_999_999, 5_000_000)).toBe(0)
+    expect(settlementFeeOwed(null, FEE.feedPolicyId, 50_000_000, 5_000_000)).toBe(0)
+    expect(settlementFeeOwed(FEE, '', 50_000_000, 5_000_000)).toBe(0)
   })
 })

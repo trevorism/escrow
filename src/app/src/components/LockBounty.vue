@@ -1,6 +1,6 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl, adaOf } from '../bounties'
+import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl, adaOf, settlementFeeOwed } from '../bounties'
 
 const props = defineProps({
   adapter: { type: Object, default: null },
@@ -21,6 +21,11 @@ const feeds = ref([])
 const chosenFeed = ref(null)
 const directoryProblem = ref('')
 const minBountyLovelace = ref(0)
+const settlementFee = ref(null)
+
+const feeOwedLovelace = computed(() =>
+  settlementFeeOwed(settlementFee.value, feedPolicyId.value.trim(), Number(ada.value) * 1_000_000, minBountyLovelace.value)
+)
 
 const rewardTooSmallToAttest = computed(() => {
   const floor = Number(minBountyLovelace.value)
@@ -53,11 +58,13 @@ async function loadFeeds() {
   chosenFeed.value = null
   directoryProblem.value = ''
   minBountyLovelace.value = 0
+  settlementFee.value = null
   try {
     const directory = await fetchFeeds(props.network)
     feeds.value = directory.feeds ?? []
     directoryProblem.value = directory.problem ?? ''
     minBountyLovelace.value = directory.minBountyLovelace ?? 0
+    settlementFee.value = directory.settlementFee ?? null
   } catch (e) {
     directoryProblem.value = reasonFor(e)
   }
@@ -168,6 +175,12 @@ async function lock() {
         This oracle only attests for bounties of at least {{ adaOf(minBountyLovelace) }} ADA. A smaller reward can
         still be locked, but nothing will publish against it, and the money comes back only at the deadline.
       </va-alert>
+
+      <p v-if="feeOwedLovelace" class="note fee">
+        Includes a settlement fee of {{ adaOf(feeOwedLovelace) }} ADA, paid now to the oracle. It publishes the
+        result and submits the claim, so the contributor is paid without touching Cardano. The fee is kept whether
+        or not the bounty is claimed.
+      </p>
 
       <va-button class="go" :loading="busy" :disabled="!adapter" @click="lock">Lock and sign</va-button>
 

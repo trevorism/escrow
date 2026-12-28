@@ -19,6 +19,17 @@ export function adaOf(lovelace) {
   return Number(lovelace ?? 0) / 1_000_000
 }
 
+export function settlementFeeOwed(fee, feedPolicyId, rewardLovelace, minBountyLovelace) {
+  if (!fee || !feedPolicyId || feedPolicyId !== fee.feedPolicyId) {
+    return 0
+  }
+  if (rewardLovelace < Number(minBountyLovelace ?? 0)) {
+    return 0
+  }
+  const margin = Math.floor((rewardLovelace * Number(fee.marginBasisPoints)) / 10_000)
+  return Math.max(Number(fee.minimumLovelace), Number(fee.costLovelace) + margin)
+}
+
 export function prepareLock(request) {
   return post('/api/bounty/lock', request)
 }

@@ -16,6 +16,7 @@ import com.trevorism.contract.ClaimContext
 import com.trevorism.contract.RefundContext
 import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
+import com.trevorism.model.FeeOwed
 import com.trevorism.model.LockRequest
 import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
@@ -91,15 +92,18 @@ class BountyServiceTest {
         RefundContext refund
         BountyDatum locked
         long lockValidTo
+        FeeOwed lockFee
 
         RecordingBuilder() {
             super(CONTRACT)
         }
 
         @Override
-        String prepareLock(String network, String funderAddress, BigDecimal ada, BountyDatum datum, long validToSlot) {
+        String prepareLock(String network, String funderAddress, BigDecimal ada, BountyDatum datum, long validToSlot,
+                           FeeOwed fee) {
             this.locked = datum
             this.lockValidTo = validToSlot
+            this.lockFee = fee
             return "lockcbor"
         }
 
@@ -168,10 +172,27 @@ class BountyServiceTest {
         }
     }
 
+    static class StubFeeSchedule extends FeeSchedule {
+        FeeOwed owed
+        List<List> asked = []
+
+        StubFeeSchedule(FeeOwed owed = null) {
+            super(null, null)
+            this.owed = owed
+        }
+
+        @Override
+        FeeOwed owedFor(String networkName, String feedPolicyId, BigInteger rewardLovelace) {
+            asked.add([networkName, feedPolicyId, rewardLovelace])
+            return owed
+        }
+    }
+
     static class FixedClockService extends BountyService {
         FixedClockService(BountyTransactionBuilder builder, UtxoResolver resolver,
-                          PublishedAttestationReader attestations = new StubAttestations()) {
-            super(CONTRACT, builder, resolver, attestations)
+                          PublishedAttestationReader attestations = new StubAttestations(),
+                          FeeSchedule feeSchedule = new StubFeeSchedule()) {
+            super(CONTRACT, builder, resolver, attestations, feeSchedule)
         }
 
         @Override
@@ -213,6 +234,33 @@ class BountyServiceTest {
         assertEquals("lockcbor", unsigned.cborHex)
         assertEquals("CARDANO_CBOR", unsigned.signingFormat)
         assertEquals(FUNDER_KEY_HASH, builder.locked.funderKeyHash)
+    }
+
+    @Test
+    void aLockAgainstAServicedFeedCarriesTheSettlementFeeTheScheduleAsksFor() {
+        RecordingBuilder builder = new RecordingBuilder()
+        FeeOwed owed = new FeeOwed(address: STRANGER, lovelace: BigInteger.valueOf(1_100_000L))
+        StubFeeSchedule schedule = new StubFeeSchedule(owed)
+        BountyService service = new FixedClockService(builder, new StubResolver(), new StubAttestations(), schedule)
+
+        service.prepareLock(new LockRequest(network: "preprod", funderAddress: FUNDER, ada: 50.0,
+                feedPolicyId: FEED_POLICY, feedName: FEED_NAME, subjectHex: SUBJECT, required: "pass",
+                deadline: System.currentTimeMillis() + HOUR))
+
+        assertEquals(owed, builder.lockFee)
+        assertEquals(["preprod", FEED_POLICY, BigInteger.valueOf(50_000_000L)], schedule.asked[0])
+    }
+
+    @Test
+    void aLockTheScheduleDoesNotChargeForCarriesNoFee() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder, new StubResolver())
+
+        service.prepareLock(new LockRequest(network: "preprod", funderAddress: FUNDER, ada: 50.0,
+                feedPolicyId: FEED_POLICY, feedName: FEED_NAME, subjectHex: SUBJECT, required: "pass",
+                deadline: System.currentTimeMillis() + HOUR))
+
+        assertEquals(null, builder.lockFee)
     }
 
     @Test

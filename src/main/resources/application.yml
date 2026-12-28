@@ -22,6 +22,12 @@ micronaut:
         mapping: /swagger-ui/**
 attest:
   url: https://attest.project.trevorism.com
+escrow:
+  settlement-fee:
+    networks: preprod
+    cost-lovelace: 600000
+    margin-basis-points: 100
+    minimum-lovelace: 1000000
 netty:
   default:
     allocator:
