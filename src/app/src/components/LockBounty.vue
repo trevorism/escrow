@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl, adaOf } from '../bounties'
 
 const props = defineProps({
@@ -29,11 +29,38 @@ const rewardTooSmallToAttest = computed(() => {
   return floor > 0 && Number(ada.value) * 1_000_000 < floor
 })
 
-const stalenessShorterThanTheOraclePublishes = computed(() => {
-  const interval = Number(minPublishIntervalMillis.value)
-  return interval > 0 && Number(stalenessMinutes.value) * 60000 <= interval
+const now = ref(Date.now())
+let clock = null
+
+const claimWindowMillis = computed(() => Number(stalenessMinutes.value) * 60000)
+
+const newestObservationAge = computed(() => {
+  const observedAt = Number(chosenFeed.value?.observedAt ?? 0)
+  return observedAt > 0 ? Math.max(0, now.value - observedAt) : 0
 })
 
+const windowShorterThanTheNewestAttestation = computed(
+  () => newestObservationAge.value > 0 && claimWindowMillis.value <= newestObservationAge.value
+)
+
+const windowShorterThanTheOraclePublishes = computed(() => {
+  const interval = Number(minPublishIntervalMillis.value)
+  return (
+    !windowShorterThanTheNewestAttestation.value && interval > 0 && claimWindowMillis.value <= interval
+  )
+})
+
+function humanDuration(millis) {
+  const minutes = Math.round(millis / 60000)
+  if (minutes < 60) {
+    return `${minutes} minutes`
+  }
+  const hours = Math.floor(minutes / 60)
+  const rest = minutes % 60
+  return rest ? `${hours}h ${rest}m` : `${hours}h`
+}
+
+const observationAgeLabel = computed(() => humanDuration(newestObservationAge.value))
 const minutesBetweenPublishes = computed(() => Math.round(Number(minPublishIntervalMillis.value) / 60000))
 
 const editingFeedByHand = ref(false)
@@ -84,7 +111,11 @@ function chooseFeed(feed) {
 
 watch(chosenFeed, chooseFeed)
 watch(() => props.network, loadFeeds)
-onMounted(loadFeeds)
+onMounted(() => {
+  loadFeeds()
+  clock = setInterval(() => { now.value = Date.now() }, 30000)
+})
+onUnmounted(() => clearInterval(clock))
 
 function millisOf(localDateTime) {
   const parsed = Date.parse(localDateTime)
@@ -165,7 +196,13 @@ async function lock() {
         This oracle only attests for bounties of at least {{ adaOf(minBountyLovelace) }} ADA. A smaller reward can
         still be locked, but nothing will publish against it, and the money comes back only at the deadline.
       </va-alert>
-      <va-alert v-if="stalenessShorterThanTheOraclePublishes" color="warning" border="left" class="problem">
+      <va-alert v-if="windowShorterThanTheNewestAttestation" color="warning" border="left" class="problem">
+        The newest attestation for this feed is {{ observationAgeLabel }} old, and this window is shorter than
+        that, so nothing currently on chain can settle this bounty. An attestation is stamped with when the
+        suite <em>ran</em>, not when it was published, so the suite has to run again and someone has to claim
+        within {{ stalenessMinutes }} minutes of that run.
+      </va-alert>
+      <va-alert v-else-if="windowShorterThanTheOraclePublishes" color="warning" border="left" class="problem">
         This oracle republishes at most once every {{ minutesBetweenPublishes }} minutes, so an attestation can be
         that old by the time a claim is built. Allow more than {{ minutesBetweenPublishes }} minutes here, or a
         claimant will keep finding the attestation too stale to spend.
