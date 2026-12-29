@@ -243,4 +243,75 @@ describe('WorkClaim', () => {
     expect(wrapper.find('pre.comment').exists()).toBe(false)
     expect(wrapper.vm.contribution).toBe('')
   })
+
+  it('keeps what the oracle said when the board reloads the same bounty', async () => {
+    checkWorkItem.mockResolvedValue({
+      published: [], claimed: [], unclaimed: [],
+      declined: [`work:${ITEM_ID} / 3931 is not resolved: the issue is still open`]
+    })
+    const wrapper = mountClaim()
+    await flushPromises()
+    await wrapper.find('button.check').trigger('click')
+    await flushPromises()
+
+    await wrapper.setProps({ bounty: { ...BOUNTY, utxo: { ...BOUNTY.utxo } } })
+    await flushPromises()
+
+    expect(wrapper.find('.reason').text()).toContain('the issue is still open')
+  })
+
+  it('says what the oracle is doing while a check runs, since paying out takes a minute or two', async () => {
+    let answer
+    checkWorkItem.mockReturnValue(new Promise((resolve) => { answer = resolve }))
+    const wrapper = mountClaim()
+    await flushPromises()
+
+    await wrapper.find('button.check').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.waiting').text()).toContain('a minute or two')
+
+    answer({ published: [], claimed: [], declined: [], unclaimed: [] })
+    await flushPromises()
+    expect(wrapper.find('.waiting').exists()).toBe(false)
+  })
+
+  it('tells the board what the check found, so the board can follow a payout to the chain', async () => {
+    const outcome = { published: [], claimed: [{ transactionId: 'paytx', accepted: true }], declined: [], unclaimed: [] }
+    checkWorkItem.mockResolvedValue(outcome)
+    const wrapper = mountClaim()
+    await flushPromises()
+
+    await wrapper.find('button.check').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.emitted('checked')[0][0]).toEqual(outcome)
+  })
+
+  it('never calls an attestation the network refused attested', async () => {
+    checkWorkItem.mockResolvedValue({
+      published: [{ transactionId: 'feedtx', accepted: false, message: 'BadInputsUTxO' }],
+      claimed: [], declined: [], unclaimed: []
+    })
+    const wrapper = mountClaim()
+    await flushPromises()
+
+    await wrapper.find('button.check').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.published').exists()).toBe(false)
+    expect(wrapper.text()).toContain('The network refused the attestation feedtx: BadInputsUTxO')
+  })
+
+  it('reads the resolution again after a check, so the status catches up with the merge', async () => {
+    checkWorkItem.mockResolvedValue({ published: [], claimed: [], declined: [], unclaimed: [] })
+    const wrapper = mountClaim()
+    await flushPromises()
+    expect(wrapper.text()).toContain('Not resolved yet')
+
+    fetchWorkResolution.mockResolvedValue(RESOLVED)
+    await wrapper.find('button.check').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Resolved by')
+  })
 })

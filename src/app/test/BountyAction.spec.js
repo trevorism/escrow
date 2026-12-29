@@ -269,8 +269,20 @@ describe('BountyAction', () => {
     const wrapper = mountPanel(WORK)
     await flushPromises()
 
-    wrapper.findComponent(WorkClaim).vm.$emit('checked')
+    const outcome = { published: [], claimed: [{ transactionId: 'paytx', accepted: true }] }
+    wrapper.findComponent(WorkClaim).vm.$emit('checked', outcome)
 
-    expect(wrapper.emitted('checked')).toHaveLength(1)
+    expect(wrapper.emitted('checked')[0][0]).toEqual(outcome)
+  })
+
+  it('keeps a finished claim on screen when the board reloads the same bounty', async () => {
+    const wrapper = mountPanel()
+    await wrapper.find('button').trigger('click')
+    await flushPromises()
+
+    await wrapper.setProps({ bounty: { ...LIVE, utxo: { ...LIVE.utxo } } })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('tx1')
   })
 })

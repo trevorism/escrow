@@ -15,6 +15,15 @@ export function spendSubmitted(spend, now) {
   return { submittedAt: now, ...spend }
 }
 
+export function claimPaidByCheck(outcome, bounty, openBounties) {
+  const claims = outcome?.claimed ?? []
+  const waitingOnTheSameFeed = openBounties.filter((other) => other.feedName === bounty?.feedName)
+  if (!bounty || claims.length !== 1 || waitingOnTheSameFeed.length !== 1) {
+    return null
+  }
+  return { kind: 'claim', transactionId: claims[0].transactionId, utxo: bounty.utxo }
+}
+
 export function isOverdue(entry, now) {
   return now - entry.submittedAt >= OVERDUE_MILLIS
 }

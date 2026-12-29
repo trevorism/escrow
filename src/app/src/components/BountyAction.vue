@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
 import { prepareClaim, prepareRefund, signAndSubmit, reasonFor, explorerUrl, adaOf, workItemIdOf } from '../bounties'
+import { sameUtxo } from '../pending'
 import WorkClaim from './WorkClaim.vue'
 
 const props = defineProps({
@@ -24,7 +25,10 @@ const paysForWork = computed(() => Boolean(workItemIdOf(props.bounty)))
 
 watch(
   () => props.bounty,
-  () => {
+  (now, before) => {
+    if (sameUtxo(now?.utxo, before?.utxo)) {
+      return
+    }
     error.value = ''
     transactionId.value = ''
   }
@@ -87,7 +91,7 @@ async function settle() {
 
 <template>
   <work-claim v-if="bounty && paysForWork && !reclaiming" :adapter="adapter" :address="address" :network="network"
-              :bounty="bounty" @checked="emit('checked')" />
+              :bounty="bounty" @checked="emit('checked', $event)" />
   <va-card v-else-if="bounty" class="panel">
     <va-card-title>{{ reclaiming ? 'Take this bounty back' : 'Claim this bounty' }}</va-card-title>
     <va-card-content>

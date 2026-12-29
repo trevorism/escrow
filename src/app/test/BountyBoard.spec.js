@@ -102,4 +102,41 @@ describe('BountyBoard', () => {
 
     expect(wrapper.text()).toContain('Paid out')
   })
+
+  const WORK = {
+    ...LANDED,
+    utxo: { txHash: 'work-lock', outputIndex: 0 },
+    feedName: 'work:4959409489843342312',
+    required: 'resolved'
+  }
+
+  it('follows a check that paid out like a claim it submitted: waiting, then paid out, with the payout linked', async () => {
+    fetchOpenBounties.mockResolvedValue([WORK])
+    const wrapper = await connectedBoard()
+    wrapper.vm.select(WORK)
+
+    wrapper.vm.onChecked({ claimed: [{ transactionId: 'pay-tx', accepted: true }] })
+    await flushPromises()
+    expect(wrapper.text()).toContain('Claim submitted')
+
+    fetchOpenBounties.mockResolvedValue([])
+    await vi.advanceTimersByTimeAsync(POLL_MILLIS)
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('Paid out')
+    expect(wrapper.find('a[href$="/transaction/pay-tx"]').exists()).toBe(true)
+  })
+
+  it('only reads the board again after a check that paid nobody', async () => {
+    fetchOpenBounties.mockResolvedValue([WORK])
+    const wrapper = await connectedBoard()
+    wrapper.vm.select(WORK)
+    const readsBefore = fetchOpenBounties.mock.calls.length
+
+    wrapper.vm.onChecked({ claimed: [], declined: ['not resolved yet'] })
+    await flushPromises()
+
+    expect(fetchOpenBounties.mock.calls.length).toBe(readsBefore + 1)
+    expect(wrapper.text()).not.toContain('Claim submitted')
+  })
 })

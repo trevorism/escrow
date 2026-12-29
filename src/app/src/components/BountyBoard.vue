@@ -5,7 +5,7 @@ import OpenBounties from './OpenBounties.vue'
 import LockBounty from './LockBounty.vue'
 import BountyAction from './BountyAction.vue'
 import { fetchScript, fetchOpenBounties, reasonFor } from '../bounties'
-import { POLL_MILLIS, lockSubmitted, reconcile, sameUtxo, spendSubmitted } from '../pending'
+import { POLL_MILLIS, claimPaidByCheck, lockSubmitted, reconcile, sameUtxo, spendSubmitted } from '../pending'
 
 const session = ref({ adapter: null, address: '', network: '' })
 const script = ref(null)
@@ -62,6 +62,15 @@ function onSettled(spend) {
   loadBounties()
 }
 
+function onChecked(outcome) {
+  const claim = claimPaidByCheck(outcome, selected.value, bounties.value)
+  if (claim) {
+    onSettled(claim)
+  } else {
+    loadBounties()
+  }
+}
+
 function stopPolling() {
   clearInterval(poller)
   poller = null
@@ -108,7 +117,7 @@ watch(
                      :network="session.network" :selected="selected" :loading="loading" :error="listError"
                      @select="select" @refresh="loadBounties" />
 
-      <bounty-action v-bind="session" :bounty="selected" @settled="onSettled" @checked="loadBounties" />
+      <bounty-action v-bind="session" :bounty="selected" @settled="onSettled" @checked="onChecked" />
 
       <lock-bounty v-bind="session" @locked="onLocked" />
     </template>

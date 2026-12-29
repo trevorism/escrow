@@ -4,6 +4,7 @@ import {
   adaOf, canonicalContribution, checkWorkItem, claimComment, claimMessage, explorerUrl, fetchWorkResolution,
   reasonFor, utf8Hex, workItemIdOf
 } from '../bounties'
+import { sameUtxo } from '../pending'
 
 const props = defineProps({
   adapter: { type: Object, default: null },
@@ -30,24 +31,28 @@ const checking = ref(false)
 const checkError = ref('')
 const outcome = ref(null)
 
+const attested = computed(() => (outcome.value?.published ?? []).filter((tx) => tx.accepted !== false))
+
 const reasons = computed(() => {
+  const refused = (outcome.value?.published ?? [])
+    .filter((tx) => tx.accepted === false)
+    .map((tx) => `The network refused the attestation ${tx.transactionId}: ${tx.message ?? 'it gave no reason'}`)
   const declined = outcome.value?.declined ?? []
   const ours = declined.filter((line) => line.startsWith(`work:${itemId.value} `))
-  return [...(ours.length ? ours : declined), ...(outcome.value?.unclaimed ?? [])]
+  return [...refused, ...(ours.length ? ours : declined), ...(outcome.value?.unclaimed ?? [])]
 })
 
 function when(millis) {
   return new Date(Number(millis)).toLocaleString()
 }
 
-async function loadResolution() {
-  resolution.value = null
-  resolutionError.value = ''
+async function readResolution() {
   if (!itemId.value) {
     return
   }
   try {
     resolution.value = await fetchWorkResolution(itemId.value)
+    resolutionError.value = ''
     if (!contribution.value && resolution.value?.contribution?.url) {
       contribution.value = resolution.value.contribution.url
     }
@@ -58,17 +63,22 @@ async function loadResolution() {
 
 watch(
   () => props.bounty,
-  () => {
+  (now, before) => {
+    if (sameUtxo(now?.utxo, before?.utxo)) {
+      return
+    }
+    resolution.value = null
+    resolutionError.value = ''
     contribution.value = ''
     comment.value = ''
     signError.value = ''
     outcome.value = null
     checkError.value = ''
-    loadResolution()
+    readResolution()
   }
 )
 
-onMounted(loadResolution)
+onMounted(readResolution)
 
 async function sign() {
   signing.value = true
@@ -106,7 +116,8 @@ async function check() {
   outcome.value = null
   try {
     outcome.value = await checkWorkItem(props.network, itemId.value)
-    emit('checked')
+    emit('checked', outcome.value)
+    readResolution()
   } catch (e) {
     checkError.value = reasonFor(e)
   } finally {
@@ -158,10 +169,14 @@ async function check() {
         Once the claim is posted and the pull request is merged, ask the oracle to look. It also checks every hour.
       </p>
       <va-button class="check" :loading="checking" @click="check">Check now</va-button>
+      <p v-if="checking" class="note waiting">
+        Asking the oracle. If the work resolved with a valid claim, it publishes an attestation, waits for it to
+        reach the chain, then pays out. That can take a minute or two.
+      </p>
       <va-alert v-if="checkError" color="danger" border="left" class="problem">{{ checkError }}</va-alert>
 
       <div v-if="outcome" class="outcome">
-        <p v-for="tx in outcome.published ?? []" :key="`published-${tx.transactionId}`" class="published">
+        <p v-for="tx in attested" :key="`published-${tx.transactionId}`" class="published">
           Attested:
           <a :href="explorerUrl(network, tx.transactionId)" target="_blank" rel="noreferrer">{{ tx.transactionId }}</a>
         </p>
@@ -170,7 +185,7 @@ async function check() {
           <a :href="explorerUrl(network, tx.transactionId)" target="_blank" rel="noreferrer">{{ tx.transactionId }}</a>
         </p>
         <p v-for="reason in reasons" :key="reason" class="reason">{{ reason }}</p>
-        <p v-if="!(outcome.published ?? []).length && !(outcome.claimed ?? []).length && !reasons.length" class="reason">
+        <p v-if="!attested.length && !(outcome.claimed ?? []).length && !reasons.length" class="reason">
           Nothing to do yet.
         </p>
       </div>
