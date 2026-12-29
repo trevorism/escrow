@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import {
+  claimPaidByCheck,
   CLOSED_SHOWN_MILLIS,
   FORGET_MILLIS,
   OVERDUE_MILLIS,
@@ -127,5 +128,28 @@ describe('pending', () => {
     step([], T0 + 900000)
     expect(state.closed).toHaveLength(1)
     expect(state.closed[0].kind).toBe('paid')
+  })
+
+  it('reads a check that made one claim as the claim of the only bounty waiting on that item', () => {
+    const work = bounty('aa', { feedName: 'work:4959409489843342312' })
+
+    expect(claimPaidByCheck({ claimed: [{ transactionId: 'pay-tx' }] }, work, [work, bounty('bb')]))
+      .toEqual({ kind: 'claim', transactionId: 'pay-tx', utxo: work.utxo })
+  })
+
+  it('claims nothing for a bounty when another bounty waits on the same item, since either could have been paid', () => {
+    const work = bounty('aa', { feedName: 'work:4959409489843342312' })
+    const alongside = bounty('bb', { feedName: 'work:4959409489843342312' })
+
+    expect(claimPaidByCheck({ claimed: [{ transactionId: 'pay-tx' }] }, work, [work, alongside])).toBe(null)
+  })
+
+  it('claims nothing when the check paid nobody, or paid more than one', () => {
+    const work = bounty('aa', { feedName: 'work:4959409489843342312' })
+
+    expect(claimPaidByCheck({ claimed: [] }, work, [work])).toBe(null)
+    expect(claimPaidByCheck({ declined: ['not resolved'] }, work, [work])).toBe(null)
+    expect(claimPaidByCheck({ claimed: [{ transactionId: 'one' }, { transactionId: 'two' }] }, work, [work])).toBe(null)
+    expect(claimPaidByCheck({ claimed: [{ transactionId: 'pay-tx' }] }, null, [work])).toBe(null)
   })
 })
