@@ -15,6 +15,25 @@ def askEscrow = { String path ->
     workResponse = workStatus < 400 ? connection.inputStream.text : connection.errorStream?.text
 }
 
+def postAsABrowserForm = { String path ->
+    HttpURLConnection connection = new URL("${workBaseUrl}${path}").openConnection() as HttpURLConnection
+    connection.requestMethod = "POST"
+    connection.doOutput = true
+    connection.setRequestProperty("Content-Type", "application/x-www-form-urlencoded")
+    connection.outputStream.close()
+    workStatus = connection.responseCode
+    workResponse = workStatus < 400 ? connection.inputStream.text : connection.errorStream?.text
+}
+
+When(/I ask for a check of work item {string} the way the claim page posts it/) { String id ->
+    postAsABrowserForm("/api/work/item/${id}/check?network=preprod")
+}
+
+Then(/the check was read, and refused only because {string} is not an item id/) { String id ->
+    assert workStatus == 400, "${workStatus}: ${workResponse}"
+    assert workResponse.contains("'${id}' is not a docket item id"), workResponse
+}
+
 When(/I describe the work item {string}/) { String ref ->
     askEscrow("/api/work/item?ref=${URLEncoder.encode(ref, "UTF-8")}")
 }

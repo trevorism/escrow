@@ -46,7 +46,7 @@ class WorkController {
     @Tag(name = "Work Operations")
     @Operation(summary = "Ask the oracle to check a work item now, after a payout claim is posted. Open on purpose, "
             + "like the oracle's own route: the worst it can be made to do is pay whoever the claim names")
-    @Post(value = "/item/{id}/check", produces = MediaType.APPLICATION_JSON)
+    @Post(value = "/item/{id}/check", consumes = MediaType.ALL, produces = MediaType.APPLICATION_JSON)
     Map<String, Object> check(String id, @QueryValue(defaultValue = "preprod") String network) {
         return checks.check(network, id)
     }
