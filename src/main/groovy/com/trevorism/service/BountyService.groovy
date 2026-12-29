@@ -34,6 +34,8 @@ class BountyService {
 
     static final String SIGN_AND_SUBMIT =
             "Sign this CBOR with your wallet and submit it to the network; the service never holds a key"
+    static final String NAME_A_WORK_ITEM = "Bounties are locked on a public work item: name one in workItem, such " +
+            "as https://github.com/owner/repo/issues/42"
 
     private final BountyContract contract
     private final BountyTransactionBuilder builder
@@ -102,42 +104,46 @@ class BountyService {
                 expired: asOf > datum.deadline)
     }
 
-    UnsignedTransaction prepareLock(LockRequest submitted) {
-        LockRequest request = submitted.workItem ? lockingWorkItem(submitted) : submitted
+    UnsignedTransaction prepareLock(LockRequest request) {
         Network network = CardanoNetwork.resolve(request.network)
         CardanoNetwork.requireAddressOn("funder", request.funderAddress, network)
+        requireFutureDeadline(request.deadline)
+        if (!request.workItem?.trim()) {
+            throw new IllegalArgumentException(NAME_A_WORK_ITEM)
+        }
+        WorkItem item = fundable(request.workItem)
+        String feedPolicyId = oracleFeedPolicyFor(request.network, item)
         long openedAt = now()
         BountyDatum datum = new BountyDatum(
                 funderKeyHash: paymentKeyHashOf(request.funderAddress),
-                feedPolicyId: request.feedPolicyId,
-                feedName: request.feedName,
-                subjectHex: request.subjectHex,
-                required: request.required,
+                feedPolicyId: feedPolicyId,
+                feedName: item.feedName,
+                subjectHex: item.subjectHex,
+                required: WorkItem.RESOLVED,
                 deadline: request.deadline,
                 openedAt: openedAt)
-        requireFutureDeadline(request.deadline)
         ValidityWindow window = ValidityWindow.forLock(network, openedAt)
-        FeeOwed fee = feeSchedule.owedFor(request.network, request.feedPolicyId,
-                BountyTransactionBuilder.toLovelace(request.ada))
+        FeeOwed fee = feeSchedule.owedFor(request.network, feedPolicyId, BountyTransactionBuilder.toLovelace(request.ada))
         String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot, fee)
         return unsigned(cbor, request.network)
     }
 
-    private LockRequest lockingWorkItem(LockRequest request) {
-        CardanoNetwork.resolve(request.network)
-        WorkItem item = docket.register(request.workItem)
+    private WorkItem fundable(String ref) {
+        WorkItem item = docket.register(ref)
         if (!item.id || !item.fundable) {
-            throw new IllegalArgumentException("${item.ref ?: request.workItem} cannot be funded: " +
+            throw new IllegalArgumentException("${item.ref ?: ref} cannot be funded: " +
                     (item.optedOutBecause ?: "it is ${item.state}"))
         }
-        String feedPolicyId = feeSchedule.directoryOn(request.network).feedPolicyId
+        return item
+    }
+
+    private String oracleFeedPolicyFor(String networkName, WorkItem item) {
+        String feedPolicyId = feeSchedule.directoryOn(networkName).feedPolicyId
         if (!feedPolicyId) {
             throw new IllegalStateException("The oracle could not be asked which feed policy it mints, so a bounty " +
                     "on ${item.ref} cannot name its feed yet")
         }
-        return new LockRequest(network: request.network, funderAddress: request.funderAddress, ada: request.ada,
-                deadline: request.deadline, feedPolicyId: feedPolicyId, feedName: item.feedName,
-                subjectHex: item.subjectHex, required: WorkItem.RESOLVED)
+        return feedPolicyId
     }
 
     UnsignedTransaction prepareClaim(ClaimRequest request) {

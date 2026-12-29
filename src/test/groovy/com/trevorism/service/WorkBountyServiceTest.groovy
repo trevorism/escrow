@@ -2,14 +2,19 @@ package com.trevorism.service
 
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.trevorism.contract.BountyDatum
+import com.trevorism.model.FeeOwed
 import com.trevorism.model.FeedDirectory
 import com.trevorism.model.LockRequest
 import com.trevorism.model.OpenBounty
+import com.trevorism.model.UnsignedTransaction
 import com.trevorism.model.WorkItem
 import org.junit.jupiter.api.Test
 
 import static com.trevorism.service.BountyServiceTest.FUNDER
+import static com.trevorism.service.BountyServiceTest.FUNDER_KEY_HASH
 import static com.trevorism.service.BountyServiceTest.HOUR
+import static com.trevorism.service.BountyServiceTest.NOW
+import static com.trevorism.service.BountyServiceTest.STRANGER
 import static com.trevorism.service.BountyServiceTest.FixedClockService
 import static com.trevorism.service.BountyServiceTest.RecordingBuilder
 import static com.trevorism.service.BountyServiceTest.StubAttestations
@@ -112,13 +117,48 @@ class WorkBountyServiceTest {
     }
 
     @Test
-    void whateverFeedFieldsTheRequestCarriesTheWorkItemDecidesThem() {
-        service().prepareLock(workLock(feedName: "testsuite:attest:cucumber", subjectHex: "ff", required: "pass",
-                feedPolicyId: "aa".repeat(28)))
+    void lockDerivesTheFunderKeyHashFromTheFunderAddress() {
+        UnsignedTransaction unsigned = service().prepareLock(workLock())
 
-        assertEquals("work:${ITEM_ID}".toString(), builder.locked.feedName)
-        assertEquals("resolved", builder.locked.required)
-        assertEquals(ORACLE_POLICY, builder.locked.feedPolicyId)
+        assertEquals("lockcbor", unsigned.cborHex)
+        assertEquals("CARDANO_CBOR", unsigned.signingFormat)
+        assertEquals(FUNDER_KEY_HASH, builder.locked.funderKeyHash)
+    }
+
+    @Test
+    void aLockCarriesTheSettlementFeeTheScheduleAsksFor() {
+        FeeOwed owed = new FeeOwed(address: STRANGER, lovelace: BigInteger.valueOf(1_100_000L))
+        fees.owed = owed
+
+        service().prepareLock(workLock())
+
+        assertEquals(owed, builder.lockFee)
+    }
+
+    @Test
+    void aLockTheScheduleDoesNotChargeForCarriesNoFee() {
+        service().prepareLock(workLock())
+
+        assertNull(builder.lockFee)
+    }
+
+    @Test
+    void lockStampsTheBountyWithTheMomentItOpenedSoOnlyLaterEvidenceCanSettleIt() {
+        service().prepareLock(workLock())
+
+        assertEquals(NOW, builder.locked.openedAt)
+    }
+
+    @Test
+    void aDeadlineThatHasAlreadyPassedIsRefusedBeforeAnythingIsPutOnTheDocket() {
+        assertThrows(IllegalArgumentException) { service().prepareLock(workLock(deadline: System.currentTimeMillis() - HOUR)) }
+        assertTrue(docket.registered.isEmpty())
+    }
+
+    @Test
+    void anAddressFromAnotherNetworkIsRefusedBeforeAnythingIsPutOnTheDocket() {
+        assertThrows(IllegalArgumentException) { service().prepareLock(workLock(network: "mainnet")) }
+        assertTrue(docket.registered.isEmpty())
     }
 
     @Test
@@ -148,12 +188,14 @@ class WorkBountyServiceTest {
     }
 
     @Test
-    void aLockThatNamesAFeedIsUntouchedByTheDocket() {
-        service().prepareLock(workLock(workItem: null, feedPolicyId: ORACLE_POLICY, feedName: "testsuite:attest:cucumber",
-                subjectHex: "36353931363433313231363134383438", required: "pass"))
+    void aLockThatNamesNoWorkItemIsRefusedWithoutAskingDocket() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service().prepareLock(workLock(workItem: "  "))
+        }
 
+        assertEquals(BountyService.NAME_A_WORK_ITEM, thrown.message)
         assertTrue(docket.registered.isEmpty())
-        assertEquals("testsuite:attest:cucumber", builder.locked.feedName)
+        assertNull(builder.locked)
     }
 
     @Test
