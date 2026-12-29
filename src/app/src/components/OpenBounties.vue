@@ -78,8 +78,10 @@ function spendLabel(entry) {
         </thead>
         <tbody>
           <tr v-for="entry in pendingLocks" :key="`lock-${entry.transactionId}`" class="pending">
-            <td>{{ entry.feedName }}</td>
-            <td class="mono">{{ shorten(entry.subjectHex) }}</td>
+            <td v-if="entry.workItem"><a :href="entry.workItem.url" target="_blank" rel="noreferrer">{{ entry.workItem.title }}</a></td>
+            <td v-else>{{ entry.feedName }}</td>
+            <td v-if="entry.workItem" class="ref">{{ entry.workItem.ref }}</td>
+            <td v-else class="mono">{{ shorten(entry.subjectHex) }}</td>
             <td>{{ entry.required }}</td>
             <td class="right">{{ adaOf(entry.lovelace) }} ADA</td>
             <td>{{ when(entry.deadline) }}</td>
@@ -91,8 +93,12 @@ function spendLabel(entry) {
 
           <tr v-for="bounty in bounties" :key="`${bounty.utxo.txHash}#${bounty.utxo.outputIndex}`"
               :class="{ chosen: isSelected(bounty, selected), expired: bounty.expired, pending: spendingNow(bounty) }">
-            <td>{{ bounty.feedName }}</td>
-            <td class="mono">{{ shorten(bounty.subjectHex) }}</td>
+            <td v-if="bounty.workItem" :title="bounty.feedName">
+              <a :href="bounty.workItem.url" target="_blank" rel="noreferrer">{{ bounty.workItem.title }}</a>
+            </td>
+            <td v-else>{{ bounty.feedName }}</td>
+            <td v-if="bounty.workItem" class="ref">{{ bounty.workItem.ref }}</td>
+            <td v-else class="mono">{{ shorten(bounty.subjectHex) }}</td>
             <td>{{ bounty.required }}</td>
             <td class="right">{{ adaOf(bounty.lovelace) }} ADA</td>
             <td>
@@ -114,8 +120,10 @@ function spendLabel(entry) {
 
           <tr v-for="entry in closed" :key="`closed-${entry.bounty.utxo.txHash}#${entry.bounty.utxo.outputIndex}`"
               class="closed">
-            <td>{{ entry.bounty.feedName }}</td>
-            <td class="mono">{{ shorten(entry.bounty.subjectHex) }}</td>
+            <td v-if="entry.bounty.workItem">{{ entry.bounty.workItem.title }}</td>
+            <td v-else>{{ entry.bounty.feedName }}</td>
+            <td v-if="entry.bounty.workItem" class="ref">{{ entry.bounty.workItem.ref }}</td>
+            <td v-else class="mono">{{ shorten(entry.bounty.subjectHex) }}</td>
             <td>{{ entry.bounty.required }}</td>
             <td class="right">{{ adaOf(entry.bounty.lovelace) }} ADA</td>
             <td>{{ when(entry.bounty.deadline) }}</td>
@@ -139,6 +147,7 @@ function spendLabel(entry) {
 .bounties th, .bounties td { text-align: left; padding: 0.4rem 0.6rem; border-bottom: 1px solid #eee; }
 .right { text-align: right; }
 .mono { font-family: monospace; }
+.ref { color: #777; font-size: 0.85rem; }
 .chosen { background: #f3f7ff; }
 .expired { opacity: 0.7; }
 .pending { background: #fffbea; }

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
-import { prepareClaim, prepareRefund, signAndSubmit, reasonFor, explorerUrl, adaOf } from '../bounties'
+import { prepareClaim, prepareRefund, signAndSubmit, reasonFor, explorerUrl, adaOf, workItemIdOf } from '../bounties'
+import WorkClaim from './WorkClaim.vue'
 
 const props = defineProps({
   adapter: { type: Object, default: null },
@@ -9,7 +10,7 @@ const props = defineProps({
   bounty: { type: Object, default: null }
 })
 
-const emit = defineEmits(['settled'])
+const emit = defineEmits(['settled', 'checked'])
 
 const payloadJson = ref('')
 const pastingPayload = ref(false)
@@ -19,6 +20,7 @@ const error = ref('')
 const transactionId = ref('')
 
 const reclaiming = computed(() => Boolean(props.bounty?.expired))
+const paysForWork = computed(() => Boolean(workItemIdOf(props.bounty)))
 
 watch(
   () => props.bounty,
@@ -84,7 +86,9 @@ async function settle() {
 </script>
 
 <template>
-  <va-card v-if="bounty" class="panel">
+  <work-claim v-if="bounty && paysForWork && !reclaiming" :adapter="adapter" :address="address" :network="network"
+              :bounty="bounty" @checked="emit('checked')" />
+  <va-card v-else-if="bounty" class="panel">
     <va-card-title>{{ reclaiming ? 'Take this bounty back' : 'Claim this bounty' }}</va-card-title>
     <va-card-content>
       <p class="chosen">

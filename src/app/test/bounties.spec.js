@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axios from 'axios'
-import { fetchScript, prepareClaim, signAndSubmit, reasonFor, networkFor, explorerUrl, settlementFeeOwed } from '../src/bounties'
+import {
+  fetchScript, prepareClaim, signAndSubmit, reasonFor, networkFor, explorerUrl, settlementFeeOwed, describeWorkItem,
+  checkWorkItem, workItemIdOf, canonicalContribution, claimMessage, claimComment, utf8Hex
+} from '../src/bounties'
 
 vi.mock('axios', () => ({
   default: { get: vi.fn(), post: vi.fn() }
@@ -80,5 +83,81 @@ describe('bounties', () => {
     expect(settlementFeeOwed(FEE, FEE.feedPolicyId, 4_999_999, 5_000_000)).toBe(0)
     expect(settlementFeeOwed(null, FEE.feedPolicyId, 50_000_000, 5_000_000)).toBe(0)
     expect(settlementFeeOwed(FEE, '', 50_000_000, 5_000_000)).toBe(0)
+  })
+})
+
+describe('work bounties', () => {
+  it('asks docket, through escrow, about the issue a funder named', async () => {
+    axios.get.mockResolvedValue({ data: { id: '917267905328938830', fundable: true } })
+
+    const item = await describeWorkItem('https://github.com/trevorism/attest/issues/42')
+
+    expect(axios.get).toHaveBeenCalledWith('/api/work/item', {
+      params: { ref: 'https://github.com/trevorism/attest/issues/42' }
+    })
+    expect(item.fundable).toBe(true)
+  })
+
+  it('asks the oracle to check one item on the network the wallet is on', async () => {
+    axios.post.mockResolvedValue({ data: { published: [] } })
+
+    await checkWorkItem('preprod', '917267905328938830')
+
+    expect(axios.post).toHaveBeenCalledWith('/api/work/item/917267905328938830/check', null, {
+      params: { network: 'preprod' }
+    })
+  })
+
+  it('finds the docket item a work bounty pays for in its feed name', () => {
+    expect(workItemIdOf({ feedName: 'work:917267905328938830' })).toBe('917267905328938830')
+  })
+
+  it('finds no item behind a suite bounty, a malformed feed, or no bounty at all', () => {
+    expect(workItemIdOf({ feedName: 'testsuite:attest:cucumber' })).toBe(null)
+    expect(workItemIdOf({ feedName: 'work:0917' })).toBe(null)
+    expect(workItemIdOf({ feedName: 'work:12345678901234567890' })).toBe(null)
+    expect(workItemIdOf(null)).toBe(null)
+  })
+
+  it('names a pull request the way docket does, whatever link was pasted', () => {
+    expect(canonicalContribution('https://github.com/Trevorism/Attest/pull/57')).toBe('github:trevorism/attest/pull/57')
+    expect(canonicalContribution(' https://github.com/trevorism/attest/pull/57/files ')).toBe('github:trevorism/attest/pull/57')
+    expect(canonicalContribution('https://github.com/trevorism/attest/pull/57#issuecomment-1')).toBe('github:trevorism/attest/pull/57')
+    expect(canonicalContribution('GitHub:Trevorism/attest/pull/57')).toBe('github:trevorism/attest/pull/57')
+  })
+
+  it('refuses anything that is not a pull request, rather than signing a claim that can never match', () => {
+    expect(() => canonicalContribution('https://github.com/trevorism/attest/issues/42')).toThrow('link to your pull request')
+    expect(() => canonicalContribution('https://gitlab.com/trevorism/attest/pull/57')).toThrow('link to your pull request')
+    expect(() => canonicalContribution('')).toThrow('link to your pull request')
+  })
+
+  it('signs a message that binds the claim to one network and one pull request', () => {
+    expect(claimMessage('preprod', 'github:trevorism/attest/pull/57'))
+      .toBe('trevorism-bounty-claim/v1 preprod github:trevorism/attest/pull/57')
+  })
+
+  it('writes the comment in the exact shape the oracle parses', () => {
+    const comment = claimComment({
+      contribution: 'github:trevorism/attest/pull/57',
+      network: 'preprod',
+      address: 'addr_test1payee',
+      signature: '845846a201276761',
+      key: 'a4010103272006'
+    })
+
+    expect(comment.split('\n')).toEqual([
+      'trevorism-bounty-claim/v1',
+      'contribution: github:trevorism/attest/pull/57',
+      'network: preprod',
+      'address: addr_test1payee',
+      'signature: 845846a201276761',
+      'key: a4010103272006'
+    ])
+  })
+
+  it('hands the wallet the message as utf-8 bytes in hex', () => {
+    expect(utf8Hex('v1 a')).toBe('76312061')
+    expect(utf8Hex('€')).toBe('e282ac')
   })
 })

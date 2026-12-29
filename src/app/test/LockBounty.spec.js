@@ -1,11 +1,11 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import LockBounty from '../src/components/LockBounty.vue'
-import { prepareLock, fetchFeeds, signAndSubmit } from '../src/bounties'
+import { prepareLock, fetchFeeds, signAndSubmit, describeWorkItem } from '../src/bounties'
 
 vi.mock('../src/bounties', async (importOriginal) => {
   const actual = await importOriginal()
-  return { ...actual, prepareLock: vi.fn(), fetchFeeds: vi.fn(), signAndSubmit: vi.fn() }
+  return { ...actual, prepareLock: vi.fn(), fetchFeeds: vi.fn(), signAndSubmit: vi.fn(), describeWorkItem: vi.fn() }
 })
 
 const stubs = {
@@ -26,14 +26,17 @@ const ATTEST_FEED = {
   sequence: 1
 }
 
-function mountForm() {
-  return mount(LockBounty, {
+function mountForm(kind = 'suite') {
+  const wrapper = mount(LockBounty, {
     props: { adapter: { sign: vi.fn() }, address: 'addr_test1x', network: 'preprod' },
     global: { stubs }
   })
+  wrapper.vm.kind = kind
+  return wrapper
 }
 
 beforeEach(() => {
+  describeWorkItem.mockReset()
   prepareLock.mockReset()
   signAndSubmit.mockReset()
   fetchFeeds.mockReset()
@@ -196,8 +199,9 @@ describe('LockBounty', () => {
     expect(mountForm().vm.feedLabel({ ...ATTEST_FEED, observedAt: 0 })).toContain('never attested')
   })
 
-  it('asks for no claim window, because any run after locking settles the bounty until the deadline', () => {
+  it('asks for no claim window, because any run after locking settles the bounty until the deadline', async () => {
     const wrapper = mountForm()
+    await wrapper.vm.$nextTick()
 
     expect(wrapper.vm.stalenessMinutes).toBeUndefined()
     expect(wrapper.text()).toContain('Only a run of the suite after you lock can settle this bounty')
@@ -341,5 +345,171 @@ describe('LockBounty', () => {
 
     expect(wrapper.text()).toContain('ValueNotConservedUTxO')
     expect(wrapper.text()).not.toContain('Locked.')
+  })
+})
+
+describe('LockBounty on a work item', () => {
+  const ISSUE_URL = 'https://github.com/trevorism/attest/issues/42'
+
+  const OPEN_ITEM = {
+    id: '917267905328938830',
+    ref: 'github:trevorism/attest#42',
+    tracker: 'github',
+    title: 'Retry a refused claim',
+    url: ISSUE_URL,
+    state: 'open',
+    optedOut: false,
+    fundable: true,
+    feedName: 'work:917267905328938830',
+    subjectHex: '393137323637393035333238393338383330'
+  }
+
+  const WORK_FEE = {
+    feedPolicyId: '1dc1eb0482c15bc3bc6b120fa00f9d47953e1cce4482a50c14c74a8f',
+    costLovelace: 1000000,
+    marginBasisPoints: 100,
+    minimumLovelace: 1000000
+  }
+
+  async function lookedUp(item = OPEN_ITEM) {
+    describeWorkItem.mockResolvedValue(item)
+    const wrapper = mountForm('work')
+    await flushPromises()
+    wrapper.vm.itemRef = ` ${ISSUE_URL} `
+    await flushPromises()
+    await wrapper.find('button.look-up').trigger('click')
+    await flushPromises()
+    return wrapper
+  }
+
+  it('opens on a work item, since paying for solved problems is what bounties are for', async () => {
+    const wrapper = mount(LockBounty, {
+      props: { adapter: { sign: vi.fn() }, address: 'addr_test1x', network: 'preprod' },
+      global: { stubs }
+    })
+    await flushPromises()
+
+    expect(wrapper.vm.kind).toBe('work')
+    expect(wrapper.text()).not.toContain('Only a run of the suite')
+  })
+
+  it('tells the funder the maintainers decide, and never agreed to anything', async () => {
+    const wrapper = mountForm('work')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain("Paid to whoever's accepted contribution resolves this")
+    expect(wrapper.text()).toContain('including their own work')
+    expect(wrapper.text()).toContain('have not necessarily agreed to this bounty')
+  })
+
+  it('looks the issue up and shows what it is before anything is locked', async () => {
+    const wrapper = await lookedUp()
+
+    expect(describeWorkItem).toHaveBeenCalledWith(ISSUE_URL)
+    expect(wrapper.text()).toContain('Retry a refused claim')
+    expect(wrapper.text()).toContain('github:trevorism/attest#42')
+    expect(wrapper.find('.unfundable').exists()).toBe(false)
+  })
+
+  it('says a closed issue could never pay', async () => {
+    const wrapper = await lookedUp({ ...OPEN_ITEM, state: 'closed', fundable: false })
+
+    expect(wrapper.find('.unfundable').text()).toContain('already closed')
+  })
+
+  it('passes on why the maintainers refuse bounties', async () => {
+    const wrapper = await lookedUp({ ...OPEN_ITEM, optedOut: true, optedOutBecause: 'we fund our own work', fundable: false })
+
+    expect(wrapper.find('.unfundable').text()).toContain('refuse bounties here: we fund our own work')
+  })
+
+  it('shows why docket could not find the issue', async () => {
+    describeWorkItem.mockRejectedValue({ response: { data: { message: "'nope' is not a work item reference" } } })
+    const wrapper = mountForm('work')
+    await flushPromises()
+    wrapper.vm.itemRef = 'nope'
+
+    await wrapper.find('button.look-up').trigger('click')
+    await flushPromises()
+
+    expect(wrapper.text()).toContain("'nope' is not a work item reference")
+  })
+
+  it('locks on the item alone, leaving its feed, subject and result to the service', async () => {
+    prepareLock.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx9' })
+    const wrapper = await lookedUp()
+    wrapper.vm.ada = 25
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button.go').trigger('click')
+    await flushPromises()
+
+    expect(prepareLock).toHaveBeenCalledWith({
+      network: 'preprod',
+      funderAddress: 'addr_test1x',
+      ada: 25,
+      deadline: Date.parse('2027-01-01T00:00'),
+      workItem: 'github:trevorism/attest#42'
+    })
+    expect(wrapper.text()).toContain('tx9')
+  })
+
+  it('will not lock before the issue has been looked up', async () => {
+    const wrapper = mountForm('work')
+    await flushPromises()
+    wrapper.vm.itemRef = ISSUE_URL
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button.go').trigger('click')
+    await flushPromises()
+
+    expect(prepareLock).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('Look up an open work item')
+  })
+
+  it('will not lock an issue that cannot be funded', async () => {
+    const wrapper = await lookedUp({ ...OPEN_ITEM, state: 'closed', fundable: false })
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button.go').trigger('click')
+    await flushPromises()
+
+    expect(prepareLock).not.toHaveBeenCalled()
+  })
+
+  it('forgets the looked-up item once the issue is edited, so it cannot lock on the wrong one', async () => {
+    const wrapper = await lookedUp()
+
+    wrapper.vm.itemRef = 'https://github.com/trevorism/attest/issues/43'
+    await flushPromises()
+
+    expect(wrapper.text()).not.toContain('Retry a refused claim')
+    expect(wrapper.vm.item).toBe(null)
+  })
+
+  it('tells the board which item it locked on, so the pending row can name it', async () => {
+    prepareLock.mockResolvedValue({ cborHex: '84a3' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx9' })
+    const wrapper = await lookedUp()
+    wrapper.vm.deadlineLocal = '2027-01-01T00:00'
+
+    await wrapper.find('button.go').trigger('click')
+    await flushPromises()
+
+    const locked = wrapper.emitted('locked')[0][0]
+    expect(locked.workItem).toEqual(OPEN_ITEM)
+    expect(locked.required).toBe('resolved')
+    expect(locked.transactionId).toBe('tx9')
+  })
+
+  it('charges the settlement fee on a work item, whose feed only the oracle publishes', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feeds: [], minBountyLovelace: 5000000, settlementFee: WORK_FEE })
+    const wrapper = mountForm('work')
+    await flushPromises()
+    wrapper.vm.ada = 50
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('settlement fee of 1.5 ADA')
   })
 })
