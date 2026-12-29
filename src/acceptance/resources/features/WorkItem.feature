@@ -19,3 +19,8 @@ Feature: The deployed service can see public work items through docket
     Given the escrow application is alive
     When I ask for the resolution of work item "not-an-id"
     Then the work request is refused as a bad request
+
+  Scenario: Check now is read whatever content type the browser labels its empty body with
+    Given the escrow application is alive
+    When I ask for a check of work item "not-an-id" the way the claim page posts it
+    Then the check was read, and refused only because "not-an-id" is not an item id
