@@ -60,7 +60,8 @@ class BountyController {
     }
 
     @Tag(name = "Bounty Operations")
-    @Operation(summary = "Build an unsigned transaction that locks a reward against a feed's verdict")
+    @Operation(summary = "Build an unsigned transaction that locks a reward on a public work item, paid to whoever's "
+            + "accepted contribution resolves it")
     @Secure(value = Roles.USER, permissions = Permissions.CREATE)
     @Post(value = "/lock", produces = MediaType.APPLICATION_JSON, consumes = MediaType.APPLICATION_JSON)
     UnsignedTransaction lock(@Body LockRequest request) {

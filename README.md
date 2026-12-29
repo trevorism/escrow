@@ -4,6 +4,16 @@
 ![GitHub language count](https://img.shields.io/github/languages/count/trevorism/escrow)
 ![GitHub top language](https://img.shields.io/github/languages/top/trevorism/escrow)
 
+# What a bounty pays for
+
+A bounty funds a public work item, such as a GitHub issue, and pays whoever's accepted contribution
+resolves it. The solver posts a payout claim, signed by the wallet to be paid, on their pull request; once
+the pull request merges and closes the item, the oracle attests the resolution and claims the reward on the
+solver's behalf. The design is in [attest/WORK_BOUNTIES.md](https://github.com/trevorism/attest/blob/master/WORK_BOUNTIES.md).
+
+Bounties on a test suite are retired: `POST /api/bounty/lock` refuses a request that names no `workItem`.
+Any already on chain still settle, and suite attestations stay as evidence for gates.
+
 # What a bounty trusts
 
 A bounty's whole trust decision is the `feed_policy` written into its datum: that policy id
@@ -20,7 +30,7 @@ whoever can see the published payload can build the claim, and the funds go to t
 Only an observation made at or after the moment the bounty was locked. The datum records that
 moment as `opened_at`, and the validator accepts an attestation whose `observed_at` is no earlier.
 Once such an attestation is on chain it stays claimable until the deadline, however long ago the
-suite ran. A bounty asks for evidence gathered after it was offered, not for evidence that is fresh
+work resolved. A bounty asks for evidence gathered after it was offered, not for evidence that is fresh
 at the moment of claiming.
 
 The feed holds only its latest attestation, so a later run that publishes a different result

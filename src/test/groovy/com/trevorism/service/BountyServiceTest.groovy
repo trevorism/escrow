@@ -17,7 +17,6 @@ import com.trevorism.contract.RefundContext
 import com.trevorism.model.BountyScript
 import com.trevorism.model.ClaimRequest
 import com.trevorism.model.FeeOwed
-import com.trevorism.model.LockRequest
 import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
 import com.trevorism.model.UnsignedTransaction
@@ -214,92 +213,6 @@ class BountyServiceTest {
         BountyScript script = service.describe("preprod")
         assertEquals(CONTRACT.scriptAddress(Networks.preprod()), script.address)
         assertEquals(CONTRACT.scriptHash, script.scriptHash)
-    }
-
-    @Test
-    void lockDerivesTheFunderKeyHashFromTheFunderAddress() {
-        RecordingBuilder builder = new RecordingBuilder()
-        BountyService service = new FixedClockService(builder, new StubResolver())
-
-        UnsignedTransaction unsigned = service.prepareLock(new LockRequest(
-                network: "preprod",
-                funderAddress: FUNDER,
-                ada: 50.0,
-                feedPolicyId: FEED_POLICY,
-                feedName: FEED_NAME,
-                subjectHex: SUBJECT,
-                required: "pass",
-                deadline: System.currentTimeMillis() + HOUR))
-
-        assertEquals("lockcbor", unsigned.cborHex)
-        assertEquals("CARDANO_CBOR", unsigned.signingFormat)
-        assertEquals(FUNDER_KEY_HASH, builder.locked.funderKeyHash)
-    }
-
-    @Test
-    void aLockAgainstAServicedFeedCarriesTheSettlementFeeTheScheduleAsksFor() {
-        RecordingBuilder builder = new RecordingBuilder()
-        FeeOwed owed = new FeeOwed(address: STRANGER, lovelace: BigInteger.valueOf(1_100_000L))
-        StubFeeSchedule schedule = new StubFeeSchedule(owed)
-        BountyService service = new FixedClockService(builder, new StubResolver(), new StubAttestations(), schedule)
-
-        service.prepareLock(new LockRequest(network: "preprod", funderAddress: FUNDER, ada: 50.0,
-                feedPolicyId: FEED_POLICY, feedName: FEED_NAME, subjectHex: SUBJECT, required: "pass",
-                deadline: System.currentTimeMillis() + HOUR))
-
-        assertEquals(owed, builder.lockFee)
-        assertEquals(["preprod", FEED_POLICY, BigInteger.valueOf(50_000_000L)], schedule.asked[0])
-    }
-
-    @Test
-    void aLockTheScheduleDoesNotChargeForCarriesNoFee() {
-        RecordingBuilder builder = new RecordingBuilder()
-        BountyService service = new FixedClockService(builder, new StubResolver())
-
-        service.prepareLock(new LockRequest(network: "preprod", funderAddress: FUNDER, ada: 50.0,
-                feedPolicyId: FEED_POLICY, feedName: FEED_NAME, subjectHex: SUBJECT, required: "pass",
-                deadline: System.currentTimeMillis() + HOUR))
-
-        assertEquals(null, builder.lockFee)
-    }
-
-    @Test
-    void lockStampsTheBountyWithTheMomentItOpenedSoOnlyLaterEvidenceCanSettleIt() {
-        RecordingBuilder builder = new RecordingBuilder()
-        BountyService service = new FixedClockService(builder, new StubResolver())
-
-        service.prepareLock(new LockRequest(network: "preprod", funderAddress: FUNDER, ada: 50.0,
-                feedPolicyId: FEED_POLICY, feedName: FEED_NAME, subjectHex: SUBJECT, required: "pass",
-                deadline: System.currentTimeMillis() + HOUR))
-
-        assertEquals(NOW, builder.locked.openedAt)
-    }
-
-    @Test
-    void lockRefusesADeadlineThatHasAlreadyPassed() {
-        BountyService service = new FixedClockService(new RecordingBuilder(), new StubResolver())
-
-        assertThrows(IllegalArgumentException) {
-            service.prepareLock(new LockRequest(
-                    network: "preprod",
-                    funderAddress: FUNDER,
-                    ada: 50.0,
-                    feedPolicyId: FEED_POLICY,
-                    feedName: FEED_NAME,
-                    subjectHex: SUBJECT,
-                    required: "pass",
-                    deadline: System.currentTimeMillis() - HOUR))
-        }
-    }
-
-    @Test
-    void lockRefusesAnAddressFromAnotherNetwork() {
-        BountyService service = new FixedClockService(new RecordingBuilder(), new StubResolver())
-
-        assertThrows(IllegalArgumentException) {
-            service.prepareLock(new LockRequest(network: "mainnet", funderAddress: FUNDER, ada: 50.0,
-                    deadline: System.currentTimeMillis() + HOUR))
-        }
     }
 
     @Test
