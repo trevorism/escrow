@@ -21,7 +21,7 @@ class OracleDirectory {
 
     static final Duration TIMEOUT = Duration.ofSeconds(10)
 
-    private static final Pattern KEY_HASH = ~/[0-9a-fA-F]{56}/
+    private static final Pattern HASH_OF_28_BYTES = ~/[0-9a-fA-F]{56}/
     private static final ObjectMapper MAPPER = new ObjectMapper()
 
     private final String attestUrl
@@ -46,7 +46,7 @@ class OracleDirectory {
             throw new IllegalStateException(identity.path("problem").asText(null)
                     ?: "The oracle has no publisher key configured, so it has no feeds to offer")
         }
-        if (!KEY_HASH.matcher(keyHash).matches()) {
+        if (!HASH_OF_28_BYTES.matcher(keyHash).matches()) {
             throw new IllegalStateException("The oracle named a publisher that is not a key hash: ${keyHash}")
         }
         return identity
@@ -54,14 +54,25 @@ class OracleDirectory {
 
     private FeedDirectory listed(String networkName, JsonNode identity) {
         String keyHash = identity.path("keyHash").asText(null)
+        JsonNode script = read("${attestUrl}/api/oracle/script?network=${networkName}&publisherKeyHash=${keyHash}",
+                "the oracle's scripts")
         JsonNode open = read("${attestUrl}/api/oracle/feeds?network=${networkName}&publisherKeyHash=${keyHash}",
                 "the oracle's open feeds")
         List<PublishedFeed> feeds = []
         open.each { JsonNode feed -> feeds << feedIn(feed) }
         return new FeedDirectory(network: networkName, publisherKeyHash: keyHash,
                 publisherAddress: identity.path("address").asText(null),
+                feedPolicyId: policyIn(script),
                 minBountyLovelace: atLeastNothing(identity, "minBountyLovelace"),
                 feeds: feeds.sort { PublishedFeed listed -> -listed.observedAt })
+    }
+
+    private static String policyIn(JsonNode script) {
+        String policy = script.path("feedPolicyId").asText(null)
+        if (!policy || !HASH_OF_28_BYTES.matcher(policy).matches()) {
+            throw new IllegalStateException("The oracle described its scripts without a feed policy id")
+        }
+        return policy
     }
 
     private static long atLeastNothing(JsonNode identity, String field) {

@@ -13,6 +13,8 @@ class FeedDirectory {
     String publisherKeyHash
     @Schema(description = "The publisher's own address, where its settlement fee is paid")
     String publisherAddress
+    @Schema(description = "Policy id of every feed token this publisher mints, including feeds not opened yet")
+    String feedPolicyId
     @Schema(description = "What locking a bounty against this oracle's feeds costs up front; absent where no fee is charged")
     SettlementFee settlementFee
     @Schema(description = "Feeds currently open, newest attestation first")

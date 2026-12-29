@@ -24,4 +24,8 @@ class LockRequest {
     @Schema(description = "Posix millis after which the funder may reclaim the reward; any attestation observed "
             + "between locking and this moment can claim it")
     long deadline
+    @Schema(description = "A public work item to fund, such as a GitHub issue URL. When given, the item is put on the "
+            + "docket and the feed, subject and result are the item's own, so they need not be named",
+            example = "https://github.com/trevorism/attest/issues/42")
+    String workItem
 }

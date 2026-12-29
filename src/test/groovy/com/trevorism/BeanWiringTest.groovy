@@ -1,6 +1,7 @@
 package com.trevorism
 
 import com.trevorism.controller.BountyController
+import com.trevorism.controller.WorkController
 import com.trevorism.micronaut.TrevorismSecurityRule
 import io.micronaut.context.ApplicationContext
 import org.junit.jupiter.api.Test
@@ -13,6 +14,7 @@ class BeanWiringTest {
     void theBountyControllerAndEverythingUnderItResolve() {
         withContext { ApplicationContext context ->
             assertTrue(context.getBean(BountyController) != null)
+            assertTrue(context.getBean(WorkController) != null)
         }
     }
 

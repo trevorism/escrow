@@ -28,4 +28,7 @@ class OpenBounty {
     long openedAt
     @Schema(description = "Whether the deadline has passed, so this can be refunded but no longer claimed")
     boolean expired
+    @Schema(description = "For a bounty on a work item, the item as docket shows it; absent for other feeds, or when "
+            + "docket could not be asked")
+    WorkItem workItem
 }
