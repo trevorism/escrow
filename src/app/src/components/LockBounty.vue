@@ -1,6 +1,8 @@
 <script setup>
 import { computed, onMounted, ref, watch } from 'vue'
-import { prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl, adaOf, settlementFeeOwed } from '../bounties'
+import {
+  prepareLock, fetchFeeds, signAndSubmit, reasonFor, explorerUrl, adaOf, settlementFeeOwed, describeWorkItem
+} from '../bounties'
 
 const props = defineProps({
   adapter: { type: Object, default: null },
@@ -11,6 +13,11 @@ const props = defineProps({
 const emit = defineEmits(['locked'])
 
 const ada = ref(50)
+const kind = ref('work')
+const itemRef = ref('')
+const item = ref(null)
+const lookingUp = ref(false)
+const lookupError = ref('')
 const feedPolicyId = ref('')
 const feedName = ref('')
 const subjectHex = ref('')
@@ -23,9 +30,23 @@ const directoryProblem = ref('')
 const minBountyLovelace = ref(0)
 const settlementFee = ref(null)
 
-const feeOwedLovelace = computed(() =>
-  settlementFeeOwed(settlementFee.value, feedPolicyId.value.trim(), Number(ada.value) * 1_000_000, minBountyLovelace.value)
+const lockPolicy = computed(() =>
+  kind.value === 'work' ? settlementFee.value?.feedPolicyId ?? '' : feedPolicyId.value.trim()
 )
+
+const feeOwedLovelace = computed(() =>
+  settlementFeeOwed(settlementFee.value, lockPolicy.value, Number(ada.value) * 1_000_000, minBountyLovelace.value)
+)
+
+const unfundableReason = computed(() => {
+  if (!item.value || item.value.fundable) {
+    return ''
+  }
+  if (item.value.optedOut) {
+    return `The maintainers refuse bounties here: ${item.value.optedOutBecause}.`
+  }
+  return `It is already ${item.value.state}, so a bounty locked now could never pay.`
+})
 
 const rewardTooSmallToAttest = computed(() => {
   const floor = Number(minBountyLovelace.value)
@@ -90,6 +111,24 @@ function chooseFeed(feed) {
   editingFeedByHand.value = false
 }
 
+async function lookUp() {
+  lookingUp.value = true
+  lookupError.value = ''
+  item.value = null
+  try {
+    item.value = await describeWorkItem(itemRef.value.trim())
+  } catch (e) {
+    lookupError.value = reasonFor(e)
+  } finally {
+    lookingUp.value = false
+  }
+}
+
+watch(itemRef, () => {
+  item.value = null
+  lookupError.value = ''
+})
+
 watch(chosenFeed, chooseFeed)
 watch(() => props.network, loadFeeds)
 onMounted(loadFeeds)
@@ -102,6 +141,22 @@ function millisOf(localDateTime) {
   return parsed
 }
 
+function workTerms() {
+  if (!item.value?.fundable) {
+    throw new Error('Look up an open work item that takes bounties first')
+  }
+  return { workItem: item.value.ref }
+}
+
+function feedTerms() {
+  return {
+    feedPolicyId: feedPolicyId.value.trim(),
+    feedName: feedName.value.trim(),
+    subjectHex: subjectHex.value.trim(),
+    required: required.value.trim()
+  }
+}
+
 async function lock() {
   busy.value = true
   error.value = ''
@@ -111,11 +166,8 @@ async function lock() {
       network: props.network,
       funderAddress: props.address,
       ada: Number(ada.value),
-      feedPolicyId: feedPolicyId.value.trim(),
-      feedName: feedName.value.trim(),
-      subjectHex: subjectHex.value.trim(),
-      required: required.value.trim(),
-      deadline: millisOf(deadlineLocal.value)
+      deadline: millisOf(deadlineLocal.value),
+      ...(kind.value === 'work' ? workTerms() : feedTerms())
     }
     const unsigned = await prepareLock(request)
     const result = await signAndSubmit(props.adapter, props.network, unsigned.cborHex)
@@ -126,10 +178,11 @@ async function lock() {
     emit('locked', {
       transactionId: result.transactionId,
       lovelace: Math.round(request.ada * 1_000_000),
-      feedName: request.feedName,
-      subjectHex: request.subjectHex,
-      required: request.required,
-      deadline: request.deadline
+      feedName: request.feedName ?? item.value?.ref,
+      subjectHex: request.subjectHex ?? '',
+      required: request.required ?? 'resolved',
+      deadline: request.deadline,
+      workItem: kind.value === 'work' ? item.value : undefined
     })
   } catch (e) {
     error.value = reasonFor(e)
@@ -145,39 +198,73 @@ async function lock() {
     <va-card-content>
       <va-input v-model="ada" type="number" label="Reward (ADA)" />
 
-      <va-select
-        v-if="feeds.length"
-        v-model="chosenFeed"
-        :options="feeds"
-        :text-by="feedLabel"
-        track-by="feedPolicyId"
-        label="Feed the oracle publishes"
-        placeholder="pick one, or fill the fields below yourself"
-        clearable
-      />
-      <va-alert v-if="directoryProblem" color="warning" border="left" class="problem">
-        The oracle could not be asked which feeds it publishes, so enter one by hand: {{ directoryProblem }}
-      </va-alert>
+      <div class="kinds">
+        <va-button class="kind-work" size="small" :preset="kind === 'work' ? 'primary' : 'secondary'"
+                   @click="kind = 'work'">A work item</va-button>
+        <va-button class="kind-suite" size="small" :preset="kind === 'suite' ? 'primary' : 'secondary'"
+                   @click="kind = 'suite'">A test suite</va-button>
+      </div>
 
-      <p v-if="!feedFieldsVisible" class="picked">
-        Subject <span class="mono">{{ shorten(subjectHex) }}</span>,
-        policy <span class="mono">{{ shorten(feedPolicyId) }}</span>
-        <va-button class="change" size="small" preset="secondary" @click="editingFeedByHand = true">
-          Change
+      <template v-if="kind === 'work'">
+        <va-input v-model="itemRef" label="Issue" placeholder="https://github.com/owner/repo/issues/42" />
+        <va-button class="look-up" size="small" preset="secondary" :loading="lookingUp" @click="lookUp">
+          Look up
         </va-button>
-      </p>
-      <template v-else>
-        <va-input v-model="feedPolicyId" label="Feed policy id" placeholder="the oracle's feed token policy" />
-        <va-input v-model="feedName" label="Feed" placeholder="testsuite:attest:cucumber" />
-        <va-input v-model="subjectHex" label="Subject (hex)" placeholder="what is being attested to, such as a commit sha" />
+        <va-alert v-if="lookupError" color="danger" border="left" class="problem">{{ lookupError }}</va-alert>
+        <p v-if="item" class="item">
+          <a :href="item.url" target="_blank" rel="noreferrer">{{ item.title }}</a>
+          <span class="ref">{{ item.ref }}</span>
+        </p>
+        <va-alert v-if="unfundableReason" color="warning" border="left" class="problem unfundable">
+          {{ unfundableReason }}
+        </va-alert>
+        <p class="note disclosure">
+          Paid to whoever's accepted contribution resolves this. The project's maintainers decide what is accepted,
+          including their own work, and have not necessarily agreed to this bounty.
+        </p>
+        <p class="note">
+          The solver posts a signed payout claim on their pull request. Once the pull request is merged and closes
+          the issue, the oracle pays the newest valid claim. If nobody is paid by the deadline, you take the reward
+          back.
+        </p>
       </template>
 
-      <va-input v-model="required" label="Result that pays out" placeholder="pass" />
+      <template v-else>
+        <va-select
+          v-if="feeds.length"
+          v-model="chosenFeed"
+          :options="feeds"
+          :text-by="feedLabel"
+          track-by="feedPolicyId"
+          label="Feed the oracle publishes"
+          placeholder="pick one, or fill the fields below yourself"
+          clearable
+        />
+        <va-alert v-if="directoryProblem" color="warning" border="left" class="problem">
+          The oracle could not be asked which feeds it publishes, so enter one by hand: {{ directoryProblem }}
+        </va-alert>
+
+        <p v-if="!feedFieldsVisible" class="picked">
+          Subject <span class="mono">{{ shorten(subjectHex) }}</span>,
+          policy <span class="mono">{{ shorten(feedPolicyId) }}</span>
+          <va-button class="change" size="small" preset="secondary" @click="editingFeedByHand = true">
+            Change
+          </va-button>
+        </p>
+        <template v-else>
+          <va-input v-model="feedPolicyId" label="Feed policy id" placeholder="the oracle's feed token policy" />
+          <va-input v-model="feedName" label="Feed" placeholder="testsuite:attest:cucumber" />
+          <va-input v-model="subjectHex" label="Subject (hex)" placeholder="what is being attested to, such as a commit sha" />
+        </template>
+
+        <va-input v-model="required" label="Result that pays out" placeholder="pass" />
+        <p class="note">
+          Only a run of the suite after you lock can settle this bounty. Once one does, it stays claimable until the
+          deadline, so leave enough time for the suite to run again.
+        </p>
+      </template>
+
       <va-input v-model="deadlineLocal" type="datetime-local" label="Deadline" />
-      <p class="note">
-        Only a run of the suite after you lock can settle this bounty. Once one does, it stays claimable until the
-        deadline, so leave enough time for the suite to run again.
-      </p>
 
       <va-alert v-if="rewardTooSmallToAttest" color="warning" border="left" class="problem">
         This oracle only attests for bounties of at least {{ adaOf(minBountyLovelace) }} ADA. A smaller reward can
@@ -209,5 +296,10 @@ async function lock() {
 .picked { margin: 0 0 0.75rem; color: #555; }
 .mono { font-family: monospace; }
 .change { margin-left: 0.5rem; }
+.kinds { display: flex; gap: 0.5rem; margin-bottom: 0.75rem; }
+.look-up { margin-bottom: 0.75rem; }
+.item { margin: 0 0 0.75rem; }
+.item .ref { margin-left: 0.5rem; color: #777; font-size: 0.85rem; }
+.disclosure { font-weight: 600; }
 .problem, .done { margin-top: 0.75rem; word-break: break-all; }
 </style>

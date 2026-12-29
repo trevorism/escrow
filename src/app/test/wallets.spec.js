@@ -89,4 +89,46 @@ describe('availableWallets', () => {
 
     expect(seenPartialFlag).toBe(true)
   })
+
+  it('signs a message with the very address it shared, without the cbor header some wallets add', async () => {
+    const signed = { signature: '845846a2', key: 'a4010103' }
+    let seen = null
+    window.cardano = {
+      lace: fakeWallet('Lace', {
+        getChangeAddress: () => Promise.resolve('581d' + ENTERPRISE_TESTNET_HEX),
+        signData: (address, payload) => {
+          seen = { address, payload }
+          return Promise.resolve(signed)
+        }
+      })
+    }
+    const adapter = availableWallets()[0]
+    await adapter.connect()
+
+    const result = await adapter.signData('76312061')
+
+    expect(seen).toEqual({ address: ENTERPRISE_TESTNET_HEX, payload: '76312061' })
+    expect(result).toEqual(signed)
+  })
+
+  it('says so when a wallet cannot sign messages, instead of failing somewhere deeper', async () => {
+    window.cardano = { lace: fakeWallet('Lace') }
+    const adapter = availableWallets()[0]
+    await adapter.connect()
+
+    await expect(adapter.signData('76312061')).rejects.toThrow('cannot sign a message')
+  })
+
+  it('will not sign a message before it knows which address to sign with', async () => {
+    window.cardano = {
+      lace: fakeWallet('Lace', {
+        getChangeAddress: () => Promise.reject(new Error('no')),
+        signData: () => Promise.resolve({})
+      })
+    }
+    const adapter = availableWallets()[0]
+    await adapter.connect()
+
+    await expect(adapter.signData('76312061')).rejects.toThrow('cannot sign a message')
+  })
 })

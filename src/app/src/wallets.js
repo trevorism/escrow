@@ -7,9 +7,13 @@ function hexToBytes(hex) {
   return out
 }
 
+export function addressBytesHex(hex) {
+  const clean = hex.startsWith('0x') ? hex.slice(2) : hex
+  return clean.length > 4 && clean.slice(0, 2).toLowerCase() === '58' ? clean.slice(4) : clean
+}
+
 export function cip30AddressToBech32(hex) {
-  let bytes = hexToBytes(hex)
-  if (bytes.length > 2 && bytes[0] === 0x58) bytes = bytes.slice(2)
+  const bytes = hexToBytes(addressBytesHex(hex))
   const prefix = (bytes[0] & 0x0f) === 0x01 ? 'addr' : 'addr_test'
   return bech32.encode(prefix, bech32.toWords(bytes), 1000)
 }
@@ -24,6 +28,7 @@ export function availableWallets() {
     .map((key) => {
       const wallet = cardano[key]
       let api = null
+      let changeAddressHex = null
       return {
         id: key,
         label: wallet.name || key,
@@ -33,7 +38,8 @@ export function availableWallets() {
           const networkId = await api.getNetworkId()
           let address = null
           try {
-            address = cip30AddressToBech32(await api.getChangeAddress())
+            changeAddressHex = addressBytesHex(await api.getChangeAddress())
+            address = cip30AddressToBech32(changeAddressHex)
           } catch (e) {
             address = null
           }
@@ -41,6 +47,12 @@ export function availableWallets() {
         },
         async sign(unsignedCbor) {
           return await api.signTx(unsignedCbor, true)
+        },
+        async signData(payloadHex) {
+          if (typeof api?.signData !== 'function' || !changeAddressHex) {
+            throw new Error('This wallet cannot sign a message with the address it shared')
+          }
+          return await api.signData(changeAddressHex, payloadHex)
         }
       }
     })

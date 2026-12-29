@@ -145,4 +145,50 @@ describe('OpenBounties', () => {
   it('says it is reading only when there is nothing to show yet', () => {
     expect(mountBoard({ bounties: [], loading: true }).text()).toContain('Reading the escrow address')
   })
+
+  const WORK_ITEM = {
+    id: '917267905328938830',
+    ref: 'github:trevorism/attest#42',
+    title: 'Retry a refused claim',
+    url: 'https://github.com/trevorism/attest/issues/42'
+  }
+
+  const WORK_BOUNTY = {
+    ...OPEN,
+    feedName: 'work:917267905328938830',
+    subjectHex: '393137323637393035333238393338383330',
+    required: 'resolved',
+    workItem: WORK_ITEM
+  }
+
+  it('names a work bounty by its issue, linked, instead of an opaque feed and subject', () => {
+    const wrapper = mountBoard({ bounties: [WORK_BOUNTY] })
+    const link = wrapper.find('tbody a')
+
+    expect(link.text()).toBe('Retry a refused claim')
+    expect(link.attributes('href')).toBe(WORK_ITEM.url)
+    expect(wrapper.text()).toContain('github:trevorism/attest#42')
+    expect(wrapper.text()).not.toContain('39313732')
+  })
+
+  it('names a pending work lock by its issue too', () => {
+    const lock = {
+      kind: 'lock', transactionId: 'lock-tx', submittedAt: NOW, lovelace: 25000000, feedName: WORK_ITEM.ref,
+      subjectHex: '', required: 'resolved', deadline: NOW + 3600000, workItem: WORK_ITEM
+    }
+
+    expect(mountBoard({ bounties: [], pending: [lock], now: NOW }).text()).toContain('Retry a refused claim')
+  })
+
+  it('names a paid work bounty by its issue once it leaves the board', () => {
+    const closed = [{ bounty: WORK_BOUNTY, kind: 'paid', transactionId: null, closedAt: NOW }]
+
+    expect(mountBoard({ bounties: [], closed, now: NOW }).text()).toContain('Retry a refused claim')
+  })
+
+  it('falls back to the feed when docket could not describe the item', () => {
+    const text = mountBoard({ bounties: [{ ...WORK_BOUNTY, workItem: null }] }).text()
+
+    expect(text).toContain('work:917267905328938830')
+  })
 })

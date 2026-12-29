@@ -1,11 +1,19 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import BountyAction from '../src/components/BountyAction.vue'
-import { prepareClaim, prepareRefund, signAndSubmit } from '../src/bounties'
+import WorkClaim from '../src/components/WorkClaim.vue'
+import { prepareClaim, prepareRefund, signAndSubmit, fetchWorkResolution } from '../src/bounties'
 
 vi.mock('../src/bounties', async (importOriginal) => {
   const actual = await importOriginal()
-  return { ...actual, prepareClaim: vi.fn(), prepareRefund: vi.fn(), signAndSubmit: vi.fn() }
+  return {
+    ...actual,
+    prepareClaim: vi.fn(),
+    prepareRefund: vi.fn(),
+    signAndSubmit: vi.fn(),
+    fetchWorkResolution: vi.fn(),
+    checkWorkItem: vi.fn()
+  }
 })
 
 const stubs = {
@@ -37,6 +45,14 @@ const LIVE = {
 
 const EXPIRED = { ...LIVE, expired: true }
 
+const WORK = {
+  ...LIVE,
+  feedName: 'work:917267905328938830',
+  subjectHex: '393137323637393035333238393338383330',
+  required: 'resolved',
+  workItem: { id: '917267905328938830', title: 'Retry a refused claim', url: 'https://github.com/trevorism/attest/issues/42' }
+}
+
 function mountPanel(bounty = LIVE) {
   return mount(BountyAction, {
     props: { adapter: { sign: vi.fn() }, address: 'addr_test1me', network: 'preprod', bounty },
@@ -54,6 +70,8 @@ beforeEach(() => {
   prepareClaim.mockReset()
   prepareRefund.mockReset()
   signAndSubmit.mockReset()
+  fetchWorkResolution.mockReset()
+  fetchWorkResolution.mockResolvedValue(null)
   prepareClaim.mockResolvedValue({ cborHex: '84a3' })
   prepareRefund.mockResolvedValue({ cborHex: '84a3' })
   signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'tx1' })
@@ -228,5 +246,31 @@ describe('BountyAction', () => {
     await flushPromises()
 
     expect(wrapper.text()).not.toContain('tx1')
+  })
+
+  it('sends the solver of a work bounty to the claim page, since only the oracle can claim it', async () => {
+    const wrapper = mountPanel(WORK)
+    await flushPromises()
+
+    expect(wrapper.findComponent(WorkClaim).exists()).toBe(true)
+    expect(wrapper.text()).toContain('Get paid for this work')
+    expect(wrapper.text()).not.toContain('Claim and sign')
+  })
+
+  it('still lets the funder take back a work bounty nobody earned by the deadline', async () => {
+    const wrapper = mountPanel({ ...WORK, expired: true })
+    await flushPromises()
+
+    expect(wrapper.findComponent(WorkClaim).exists()).toBe(false)
+    expect(wrapper.text()).toContain('Take this bounty back')
+  })
+
+  it('tells the board to reload once the oracle has checked a work item', async () => {
+    const wrapper = mountPanel(WORK)
+    await flushPromises()
+
+    wrapper.findComponent(WorkClaim).vm.$emit('checked')
+
+    expect(wrapper.emitted('checked')).toHaveLength(1)
   })
 })

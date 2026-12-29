@@ -108,7 +108,7 @@ watch(
                      :network="session.network" :selected="selected" :loading="loading" :error="listError"
                      @select="select" @refresh="loadBounties" />
 
-      <bounty-action v-bind="session" :bounty="selected" @settled="onSettled" />
+      <bounty-action v-bind="session" :bounty="selected" @settled="onSettled" @checked="loadBounties" />
 
       <lock-bounty v-bind="session" @locked="onLocked" />
     </template>
