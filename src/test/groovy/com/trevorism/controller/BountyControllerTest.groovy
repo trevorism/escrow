@@ -29,7 +29,7 @@ class BountyControllerTest {
 
     static class StubService extends BountyService {
         StubService() {
-            super(new BountyContract(), null, new UtxoResolver(), new PublishedAttestationReader(), null)
+            super(new BountyContract(), null, new UtxoResolver(), new PublishedAttestationReader(), null, null)
         }
 
         @Override
@@ -89,7 +89,7 @@ class BountyControllerTest {
     @Test
     void theRealServiceStillAnswersTheScriptQuery() {
         BountyContract contract = new BountyContract()
-        BountyService service = new BountyService(contract, null, new UtxoResolver(), new PublishedAttestationReader(), null)
+        BountyService service = new BountyService(contract, null, new UtxoResolver(), new PublishedAttestationReader(), null, null)
 
         assertEquals(contract.scriptAddress(Networks.preprod()), service.describe("preprod").address)
     }

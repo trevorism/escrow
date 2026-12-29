@@ -44,8 +44,13 @@ class OracleDirectoryTest {
         }
     }
 
-    static StubDirectory serving(String publisher = PUBLISHER, String feeds = ONE_FEED) {
-        return new StubDirectory(["/api/oracle/publisher": publisher, "/api/oracle/feeds": feeds])
+    static final String SCRIPT = """{"network":"preprod","publisherKeyHash":"${KEY_HASH}",
+        "oracleAddress":"addr_test1wpef5jhyeafnn467hqj06swcye7djwsf2lgxjvww9wemtxgswh7ez",
+        "oracleScriptHash":"729a4ae4cf5339d75eb824fd41d8267cd93a0957d06931ce2bb3b599","feedPolicyId":"${POLICY}"}"""
+
+    static StubDirectory serving(String publisher = PUBLISHER, String feeds = ONE_FEED, String script = SCRIPT) {
+        return new StubDirectory(["/api/oracle/publisher": publisher, "/api/oracle/script": script,
+                                  "/api/oracle/feeds": feeds])
     }
 
     @Test
@@ -54,9 +59,11 @@ class OracleDirectoryTest {
 
         directory.on("preprod")
 
-        assertEquals(2, directory.asked.size())
+        assertEquals(3, directory.asked.size())
         assertTrue(directory.asked[0].contains("/api/oracle/publisher"), directory.asked[0])
-        assertTrue(directory.asked[1].contains("/api/oracle/feeds"), directory.asked[1])
+        assertTrue(directory.asked[1].contains("/api/oracle/script?network=preprod&publisherKeyHash=${KEY_HASH}"),
+                directory.asked[1])
+        assertTrue(directory.asked[2].contains("/api/oracle/feeds"), directory.asked[2])
     }
 
     @Test
@@ -178,10 +185,28 @@ class OracleDirectoryTest {
     @Test
     void aTrailingSlashOnTheConfiguredUrlDoesNotDoubleUp() {
         StubDirectory directory = new StubDirectory(
-                ["/api/oracle/publisher": PUBLISHER, "/api/oracle/feeds": ONE_FEED], "${ATTEST}///")
+                ["/api/oracle/publisher": PUBLISHER, "/api/oracle/script": SCRIPT, "/api/oracle/feeds": ONE_FEED],
+                "${ATTEST}///")
 
         directory.on("preprod")
 
         assertEquals("${ATTEST}/api/oracle/publisher?network=preprod".toString(), directory.asked[0])
+    }
+
+    @Test
+    void theFeedPolicyComesFromTheOraclesScriptsSoItIsKnownBeforeAnyFeedIsOpen() {
+        FeedDirectory listed = serving(PUBLISHER, "[]").on("preprod")
+
+        assertEquals(POLICY, listed.feedPolicyId)
+        assertTrue(listed.feeds.isEmpty())
+        assertNull(listed.problem)
+    }
+
+    @Test
+    void scriptsWithoutAFeedPolicyAreAProblemRatherThanAGuess() {
+        FeedDirectory listed = serving(PUBLISHER, ONE_FEED, """{"network":"preprod"}""").on("preprod")
+
+        assertNull(listed.feedPolicyId)
+        assertTrue(listed.problem.contains("feed policy"), listed.problem)
     }
 }

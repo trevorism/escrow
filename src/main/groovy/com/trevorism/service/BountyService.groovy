@@ -21,6 +21,7 @@ import com.trevorism.model.OpenBounty
 import com.trevorism.model.RefundRequest
 import com.trevorism.model.UnsignedTransaction
 import com.trevorism.model.UtxoReference
+import com.trevorism.model.WorkItem
 import groovy.transform.TypeChecked
 
 import java.nio.charset.StandardCharsets
@@ -39,14 +40,16 @@ class BountyService {
     private final UtxoResolver resolver
     private final PublishedAttestationReader attestations
     private final FeeSchedule feeSchedule
+    private final DocketClient docket
 
     BountyService(BountyContract contract, BountyTransactionBuilder builder, UtxoResolver resolver,
-                  PublishedAttestationReader attestations, FeeSchedule feeSchedule) {
+                  PublishedAttestationReader attestations, FeeSchedule feeSchedule, DocketClient docket) {
         this.contract = contract
         this.builder = builder
         this.resolver = resolver
         this.attestations = attestations
         this.feeSchedule = feeSchedule
+        this.docket = docket
     }
 
     BountyScript describe(String networkName) {
@@ -57,10 +60,26 @@ class BountyService {
     List<OpenBounty> listOpen(String networkName) {
         Network network = CardanoNetwork.resolve(networkName)
         long asOf = now()
-        return resolver.outputsAt(network, contract.scriptAddress(network))
+        List<OpenBounty> open = resolver.outputsAt(network, contract.scriptAddress(network))
                 .collect { Utxo locked -> bountyIn(locked, asOf) }
                 .findAll()
                 .sort { OpenBounty bounty -> bounty.deadline }
+        open.each { OpenBounty bounty -> bounty.workItem = workItemBehind(bounty) }
+        return open
+    }
+
+    private WorkItem workItemBehind(OpenBounty bounty) {
+        String itemId = bounty.feedName?.startsWith(WorkItem.FEED_PREFIX) ?
+                bounty.feedName.substring(WorkItem.FEED_PREFIX.length()) : null
+        if (!DocketClient.isItemId(itemId)) {
+            return null
+        }
+        try {
+            WorkItem item = docket.registered(itemId)
+            return item?.subjectHex?.equalsIgnoreCase(bounty.subjectHex ?: "") ? item : null
+        } catch (Exception ignored) {
+            return null
+        }
     }
 
     private static OpenBounty bountyIn(Utxo locked, long asOf) {
@@ -83,7 +102,8 @@ class BountyService {
                 expired: asOf > datum.deadline)
     }
 
-    UnsignedTransaction prepareLock(LockRequest request) {
+    UnsignedTransaction prepareLock(LockRequest submitted) {
+        LockRequest request = submitted.workItem ? lockingWorkItem(submitted) : submitted
         Network network = CardanoNetwork.resolve(request.network)
         CardanoNetwork.requireAddressOn("funder", request.funderAddress, network)
         long openedAt = now()
@@ -101,6 +121,23 @@ class BountyService {
                 BountyTransactionBuilder.toLovelace(request.ada))
         String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot, fee)
         return unsigned(cbor, request.network)
+    }
+
+    private LockRequest lockingWorkItem(LockRequest request) {
+        CardanoNetwork.resolve(request.network)
+        WorkItem item = docket.register(request.workItem)
+        if (!item.id || !item.fundable) {
+            throw new IllegalArgumentException("${item.ref ?: request.workItem} cannot be funded: " +
+                    (item.optedOutBecause ?: "it is ${item.state}"))
+        }
+        String feedPolicyId = feeSchedule.directoryOn(request.network).feedPolicyId
+        if (!feedPolicyId) {
+            throw new IllegalStateException("The oracle could not be asked which feed policy it mints, so a bounty " +
+                    "on ${item.ref} cannot name its feed yet")
+        }
+        return new LockRequest(network: request.network, funderAddress: request.funderAddress, ada: request.ada,
+                deadline: request.deadline, feedPolicyId: feedPolicyId, feedName: item.feedName,
+                subjectHex: item.subjectHex, required: WorkItem.RESOLVED)
     }
 
     UnsignedTransaction prepareClaim(ClaimRequest request) {

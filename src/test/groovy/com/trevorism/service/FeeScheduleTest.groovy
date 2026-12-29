@@ -31,7 +31,9 @@ class FeeScheduleTest {
         String identity = options.containsKey("publisher") ? (String) options.publisher : publisher()
         String feeds = options.containsKey("feeds") ? (String) options.feeds : ONE_FEED
         String networks = options.containsKey("networks") ? (String) options.networks : "preprod"
-        StubDirectory directory = new StubDirectory(["/api/oracle/publisher": identity, "/api/oracle/feeds": feeds])
+        StubDirectory directory = new StubDirectory(["/api/oracle/publisher": identity,
+                                                     "/api/oracle/script": OracleDirectoryTest.SCRIPT,
+                                                     "/api/oracle/feeds": feeds])
         return new FeeSchedule(directory, new SettlementFeeTerms(networks, 600_000L, 100L, 1_000_000L))
     }
 
@@ -79,8 +81,11 @@ class FeeScheduleTest {
     }
 
     @Test
-    void anOracleWithNoOpenFeedsHasNothingToCharge() {
-        assertNull(schedule(feeds: "[]").directoryOn("preprod").settlementFee)
+    void anOracleWithNoOpenFeedsStillChargesBecauseAWorkBountysFeedOpensWithItsFirstAttestation() {
+        SettlementFee fee = schedule(feeds: "[]").directoryOn("preprod").settlementFee
+
+        assertEquals(OracleDirectoryTest.POLICY, fee.feedPolicyId)
+        assertEquals(PLATFORM_ADDRESS, fee.address)
     }
 
     @Test

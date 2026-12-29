@@ -1,0 +1,208 @@
+package com.trevorism.service
+
+import com.bloxbean.cardano.client.api.model.Utxo
+import com.trevorism.contract.BountyDatum
+import com.trevorism.model.FeedDirectory
+import com.trevorism.model.LockRequest
+import com.trevorism.model.OpenBounty
+import com.trevorism.model.WorkItem
+import org.junit.jupiter.api.Test
+
+import static com.trevorism.service.BountyServiceTest.FUNDER
+import static com.trevorism.service.BountyServiceTest.HOUR
+import static com.trevorism.service.BountyServiceTest.FixedClockService
+import static com.trevorism.service.BountyServiceTest.RecordingBuilder
+import static com.trevorism.service.BountyServiceTest.StubAttestations
+import static com.trevorism.service.BountyServiceTest.StubFeeSchedule
+import static com.trevorism.service.BountyServiceTest.StubResolver
+import static com.trevorism.service.BountyServiceTest.bountyUtxo
+import static com.trevorism.service.BountyServiceTest.datum
+import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertNull
+import static org.junit.jupiter.api.Assertions.assertThrows
+import static org.junit.jupiter.api.Assertions.assertTrue
+
+class WorkBountyServiceTest {
+
+    static final String ITEM_ID = "917267905328938830"
+    static final String ORACLE_POLICY = "1dc1eb0482c15bc3bc6b120fa00f9d47953e1cce4482a50c14c74a8f"
+
+    static class StubDocket extends DocketClient {
+        WorkItem answer
+        RuntimeException failure
+        List<String> registered = []
+        List<String> looked = []
+
+        StubDocket(WorkItem answer = openItem()) {
+            super("https://docket.invalid", null)
+            this.answer = answer
+        }
+
+        @Override
+        WorkItem register(String ref) {
+            registered << ref
+            if (failure) {
+                throw failure
+            }
+            return answer
+        }
+
+        @Override
+        WorkItem registered(String id) {
+            looked << id
+            if (failure) {
+                throw failure
+            }
+            return answer
+        }
+    }
+
+    static class DirectoryFees extends StubFeeSchedule {
+        String feedPolicyId
+
+        DirectoryFees(String feedPolicyId = ORACLE_POLICY) {
+            this.feedPolicyId = feedPolicyId
+        }
+
+        @Override
+        FeedDirectory directoryOn(String networkName) {
+            return new FeedDirectory(network: networkName, feedPolicyId: feedPolicyId)
+        }
+    }
+
+    static WorkItem openItem(Map overrides = [:]) {
+        WorkItem item = new WorkItem(id: ITEM_ID, ref: "github:trevorism/attest#42", tracker: "github:trevorism/attest",
+                title: "Deploys flake", url: "https://github.com/trevorism/attest/issues/42", state: "open")
+        overrides.each { Object field, Object value -> item[(String) field] = value }
+        return item
+    }
+
+    static LockRequest workLock(Map overrides = [:]) {
+        LockRequest request = new LockRequest(network: "preprod", funderAddress: FUNDER, ada: 50.0,
+                deadline: System.currentTimeMillis() + HOUR, workItem: "https://github.com/trevorism/attest/issues/42")
+        overrides.each { Object field, Object value -> request[(String) field] = value }
+        return request
+    }
+
+    RecordingBuilder builder = new RecordingBuilder()
+    StubDocket docket = new StubDocket()
+    DirectoryFees fees = new DirectoryFees()
+
+    BountyService service(StubResolver resolver = new StubResolver()) {
+        return new FixedClockService(builder, resolver, new StubAttestations(), fees, docket)
+    }
+
+    @Test
+    void aWorkItemIsPutOnTheDocketAndTheBountyLocksAgainstItsOwnFeed() {
+        service().prepareLock(workLock())
+
+        assertEquals(["https://github.com/trevorism/attest/issues/42"], docket.registered)
+        BountyDatum locked = builder.locked
+        assertEquals("work:${ITEM_ID}".toString(), locked.feedName)
+        assertEquals("393137323637393035333238393338383330", locked.subjectHex)
+        assertEquals("resolved", locked.required)
+        assertEquals(ORACLE_POLICY, locked.feedPolicyId)
+    }
+
+    @Test
+    void theSettlementFeeIsAskedForOnTheOraclesOwnPolicy() {
+        service().prepareLock(workLock())
+
+        assertEquals(["preprod", ORACLE_POLICY, BigInteger.valueOf(50_000_000L)], fees.asked[0])
+    }
+
+    @Test
+    void whateverFeedFieldsTheRequestCarriesTheWorkItemDecidesThem() {
+        service().prepareLock(workLock(feedName: "testsuite:attest:cucumber", subjectHex: "ff", required: "pass",
+                feedPolicyId: "aa".repeat(28)))
+
+        assertEquals("work:${ITEM_ID}".toString(), builder.locked.feedName)
+        assertEquals("resolved", builder.locked.required)
+        assertEquals(ORACLE_POLICY, builder.locked.feedPolicyId)
+    }
+
+    @Test
+    void docketsRefusalIsTheFundersAnswer() {
+        docket.failure = new IllegalArgumentException("github:trevorism/attest#42 is already closed, so a bounty locked now could never pay")
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) { service().prepareLock(workLock()) }
+        assertTrue(thrown.message.contains("already closed"), thrown.message)
+        assertNull(builder.locked)
+    }
+
+    @Test
+    void anItemThatCannotBeFundedIsRefusedEvenIfDocketHandedItBack() {
+        docket.answer = openItem(optedOut: true, optedOutBecause: "the issue is labelled no-bounty")
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) { service().prepareLock(workLock()) }
+        assertTrue(thrown.message.contains("labelled no-bounty"), thrown.message)
+        assertNull(builder.locked)
+    }
+
+    @Test
+    void withoutTheOraclesFeedPolicyAWorkBountyCannotNameItsFeed() {
+        fees.feedPolicyId = null
+
+        assertThrows(IllegalStateException) { service().prepareLock(workLock()) }
+        assertNull(builder.locked)
+    }
+
+    @Test
+    void aLockThatNamesAFeedIsUntouchedByTheDocket() {
+        service().prepareLock(workLock(workItem: null, feedPolicyId: ORACLE_POLICY, feedName: "testsuite:attest:cucumber",
+                subjectHex: "36353931363433313231363134383438", required: "pass"))
+
+        assertTrue(docket.registered.isEmpty())
+        assertEquals("testsuite:attest:cucumber", builder.locked.feedName)
+    }
+
+    @Test
+    void aBountyOnAWorkFeedIsListedWithItsItem() {
+        StubResolver resolver = new StubResolver()
+        BountyDatum onWork = datum()
+        onWork.feedName = "work:${ITEM_ID}".toString()
+        onWork.subjectHex = "393137323637393035333238393338383330"
+        resolver.atAddress = [bountyUtxo(onWork)]
+
+        List<OpenBounty> open = service(resolver).listOpen("preprod")
+
+        assertEquals("Deploys flake", open[0].workItem.title)
+        assertEquals([ITEM_ID], docket.looked)
+    }
+
+    @Test
+    void aBountyOnAnyOtherFeedIsListedWithoutAskingDocket() {
+        StubResolver resolver = new StubResolver()
+        resolver.atAddress = [bountyUtxo()]
+
+        List<OpenBounty> open = service(resolver).listOpen("preprod")
+
+        assertNull(open[0].workItem)
+        assertTrue(docket.looked.isEmpty())
+    }
+
+    @Test
+    void aWorkBountyWhoseSubjectIsNotItsFeedsItemGetsNoItem() {
+        StubResolver resolver = new StubResolver()
+        BountyDatum mismatched = datum()
+        mismatched.feedName = "work:${ITEM_ID}".toString()
+        resolver.atAddress = [bountyUtxo(mismatched)]
+
+        assertNull(service(resolver).listOpen("preprod")[0].workItem)
+    }
+
+    @Test
+    void theBoardStillListsWorkBountiesWhenDocketCannotBeAsked() {
+        StubResolver resolver = new StubResolver()
+        BountyDatum onWork = datum()
+        onWork.feedName = "work:${ITEM_ID}".toString()
+        onWork.subjectHex = "393137323637393035333238393338383330"
+        resolver.atAddress = [bountyUtxo(onWork)]
+        docket.failure = new IllegalStateException("docket could not describe item: it answered 502")
+
+        List<OpenBounty> open = service(resolver).listOpen("preprod")
+
+        assertEquals(1, open.size())
+        assertNull(open[0].workItem)
+    }
+}

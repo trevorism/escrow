@@ -42,3 +42,7 @@ Then(/the feed directory request is refused as a bad request/) { ->
     assert directoryStatus == 400, "${directoryStatus}: ${directoryResponse}"
     assert directoryResponse?.contains("Unknown Cardano network"), directoryResponse
 }
+
+Then(/the directory names the policy every feed of the oracle is minted under/) { ->
+    assert directoryResponse =~ /"feedPolicyId"\s*:\s*"[0-9a-f]{56}"\s*,\s*"feeds"/, directoryResponse
+}

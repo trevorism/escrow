@@ -191,8 +191,8 @@ class BountyServiceTest {
     static class FixedClockService extends BountyService {
         FixedClockService(BountyTransactionBuilder builder, UtxoResolver resolver,
                           PublishedAttestationReader attestations = new StubAttestations(),
-                          FeeSchedule feeSchedule = new StubFeeSchedule()) {
-            super(CONTRACT, builder, resolver, attestations, feeSchedule)
+                          FeeSchedule feeSchedule = new StubFeeSchedule(), DocketClient docket = null) {
+            super(CONTRACT, builder, resolver, attestations, feeSchedule, docket)
         }
 
         @Override

@@ -38,14 +38,13 @@ class FeeSchedule {
     }
 
     private SettlementFee feeIn(FeedDirectory listed, String networkName) {
-        if (!terms.chargedOn(networkName) || listed.problem || !listed.feeds) {
+        if (!terms.chargedOn(networkName) || listed.problem || !listed.feedPolicyId) {
             return null
         }
-        String feedPolicyId = listed.feeds.first().feedPolicyId
-        if (!feedPolicyId || !belongsTo(listed.publisherAddress, listed.publisherKeyHash, networkName)) {
+        if (!belongsTo(listed.publisherAddress, listed.publisherKeyHash, networkName)) {
             return null
         }
-        return new SettlementFee(address: listed.publisherAddress, feedPolicyId: feedPolicyId,
+        return new SettlementFee(address: listed.publisherAddress, feedPolicyId: listed.feedPolicyId,
                 costLovelace: terms.costLovelace, marginBasisPoints: terms.marginBasisPoints,
                 minimumLovelace: terms.minimumLovelace)
     }
