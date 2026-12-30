@@ -6,7 +6,7 @@ Feature: The deployed service serves the compiled validator
     Given the escrow application is alive
     When I ask where bounties live on "preprod"
     Then the address is tagged for a test network
-    And the validator hash is "81f2942f697911ea7d0e8c98958c1db9419a7c4e7def853af988d4c6"
+    And the validator hash is "224d64487a1d40a5c1b7ccaa14c345e34c492438e3fe2f89593ace0e"
 
   Scenario: Mainnet is refused until it is deliberately enabled
     Given the escrow application is alive

@@ -20,6 +20,10 @@ A bounty's whole trust decision is the `feed_policy` written into its datum: tha
 identifies one publisher, and the claim branch reads the attestation from a reference input
 carrying a token of that policy.
 
+A claim must pay the payee at least everything the bounty holds, tokens included, and one
+transaction can spend only one bounty, whatever staking key its address carries. So a single payment
+can never settle two bounties.
+
 Two consequences are worth knowing before locking anything. The oracle names the payee, not the
 funder — the datum constrains the feed, subject, required result, deadline and when the bounty
 opened, and says nothing about who gets paid. And claiming requires no signature from anyone, so
