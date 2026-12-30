@@ -93,8 +93,10 @@ class WorkBountyServiceTest {
     StubDocket docket = new StubDocket()
     DirectoryFees fees = new DirectoryFees()
 
+    BountyLimits limits = BountyLimits.NONE
+
     BountyService service(StubResolver resolver = new StubResolver()) {
-        return new FixedClockService(builder, resolver, new StubAttestations(), fees, docket)
+        return new FixedClockService(builder, resolver, new StubAttestations(), fees, docket, limits)
     }
 
     @Test
@@ -189,6 +191,38 @@ class WorkBountyServiceTest {
 
         assertThrows(IllegalStateException) { service().prepareLock(workLock()) }
         assertNull(builder.locked)
+    }
+
+    @Test
+    void aRewardOverTheNetworksCapIsRefusedBeforeAnythingIsPutOnTheDocket() {
+        limits = new BountyLimits(0L, 25_000_000L, 0L)
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service().prepareLock(workLock(ada: 25.000001))
+        }
+
+        assertEquals("A bounty on preprod can hold at most 25 ADA while the platform is new; lock 25 ADA or less",
+                thrown.message)
+        assertTrue(docket.registered.isEmpty())
+        assertNull(builder.locked)
+    }
+
+    @Test
+    void aRewardAtTheCapIsLocked() {
+        limits = new BountyLimits(0L, 25_000_000L, 0L)
+
+        service().prepareLock(workLock(ada: 25.0))
+
+        assertEquals("work:${ITEM_ID}".toString(), builder.locked.feedName)
+    }
+
+    @Test
+    void aCapOnOneNetworkLeavesTheOthersAlone() {
+        limits = new BountyLimits(100_000_000L, 0L, 0L)
+
+        service().prepareLock(workLock(ada: 5000.0))
+
+        assertEquals("work:${ITEM_ID}".toString(), builder.locked.feedName)
     }
 
     @Test

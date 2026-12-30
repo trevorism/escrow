@@ -43,15 +43,18 @@ class BountyService {
     private final PublishedAttestationReader attestations
     private final FeeSchedule feeSchedule
     private final DocketClient docket
+    private final BountyLimits limits
 
     BountyService(BountyContract contract, BountyTransactionBuilder builder, UtxoResolver resolver,
-                  PublishedAttestationReader attestations, FeeSchedule feeSchedule, DocketClient docket) {
+                  PublishedAttestationReader attestations, FeeSchedule feeSchedule, DocketClient docket,
+                  BountyLimits limits) {
         this.contract = contract
         this.builder = builder
         this.resolver = resolver
         this.attestations = attestations
         this.feeSchedule = feeSchedule
         this.docket = docket
+        this.limits = limits
     }
 
     BountyScript describe(String networkName) {
@@ -108,6 +111,7 @@ class BountyService {
         Network network = CardanoNetwork.resolve(request.network)
         CardanoNetwork.requireAddressOn("funder", request.funderAddress, network)
         requireFutureDeadline(request.deadline)
+        limits.requireWithin(request.network, BountyTransactionBuilder.toLovelace(request.ada))
         if (!request.workItem?.trim()) {
             throw new IllegalArgumentException(NAME_A_WORK_ITEM)
         }

@@ -16,15 +16,18 @@ class FeeSchedule {
 
     private final OracleDirectory directory
     private final SettlementFeeTerms terms
+    private final BountyLimits limits
 
-    FeeSchedule(OracleDirectory directory, SettlementFeeTerms terms) {
+    FeeSchedule(OracleDirectory directory, SettlementFeeTerms terms, BountyLimits limits) {
         this.directory = directory
         this.terms = terms
+        this.limits = limits
     }
 
     FeedDirectory directoryOn(String networkName) {
         FeedDirectory listed = directory.on(networkName)
         listed.settlementFee = feeIn(listed, networkName)
+        listed.maxBountyLovelace = limits.capOn(networkName)
         return listed
     }
 

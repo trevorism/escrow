@@ -176,7 +176,7 @@ class BountyServiceTest {
         List<List> asked = []
 
         StubFeeSchedule(FeeOwed owed = null) {
-            super(null, null)
+            super(null, null, BountyLimits.NONE)
             this.owed = owed
         }
 
@@ -190,8 +190,9 @@ class BountyServiceTest {
     static class FixedClockService extends BountyService {
         FixedClockService(BountyTransactionBuilder builder, UtxoResolver resolver,
                           PublishedAttestationReader attestations = new StubAttestations(),
-                          FeeSchedule feeSchedule = new StubFeeSchedule(), DocketClient docket = null) {
-            super(CONTRACT, builder, resolver, attestations, feeSchedule, docket)
+                          FeeSchedule feeSchedule = new StubFeeSchedule(), DocketClient docket = null,
+                          BountyLimits limits = BountyLimits.NONE) {
+            super(CONTRACT, builder, resolver, attestations, feeSchedule, docket, limits)
         }
 
         @Override

@@ -20,6 +20,8 @@ class FeedDirectory {
     SettlementFee settlementFee
     @Schema(description = "Feeds currently open, newest attestation first")
     List<PublishedFeed> feeds = []
+    @Schema(description = "Largest reward a bounty may hold on this network while the platform is new; 0 for no cap")
+    long maxBountyLovelace
     @Schema(description = "Smallest reward this oracle will attest for; 0 when it does not say")
     long minBountyLovelace
     @Schema(description = "Why the oracle could not be asked, when it could not; a funder can still enter a feed by hand")

@@ -22,6 +22,7 @@ const deadlineLocal = ref('')
 const oraclePolicy = ref('')
 const termsProblem = ref('')
 const minBountyLovelace = ref(0)
+const maxBountyLovelace = ref(0)
 const settlementFee = ref(null)
 
 const busy = ref(false)
@@ -42,6 +43,11 @@ const unfundableReason = computed(() => {
   return `It is already ${item.value.state}, so a bounty locked now could never pay.`
 })
 
+const rewardOverCap = computed(() => {
+  const cap = Number(maxBountyLovelace.value)
+  return cap > 0 && Number(ada.value) * 1_000_000 > cap
+})
+
 const rewardTooSmallToAttest = computed(() => {
   const floor = Number(minBountyLovelace.value)
   return floor > 0 && Number(ada.value) * 1_000_000 < floor
@@ -51,12 +57,14 @@ async function loadTerms() {
   oraclePolicy.value = ''
   termsProblem.value = ''
   minBountyLovelace.value = 0
+  maxBountyLovelace.value = 0
   settlementFee.value = null
   try {
     const directory = await fetchFeeds(props.network)
     oraclePolicy.value = directory.feedPolicyId ?? ''
     termsProblem.value = directory.problem ?? ''
     minBountyLovelace.value = directory.minBountyLovelace ?? 0
+    maxBountyLovelace.value = directory.maxBountyLovelace ?? 0
     settlementFee.value = directory.settlementFee ?? null
   } catch (e) {
     termsProblem.value = reasonFor(e)
@@ -163,6 +171,11 @@ async function lock() {
 
       <va-alert v-if="termsProblem" color="warning" border="left" class="problem terms">
         The oracle's terms could not be read, so the fee and minimum reward are not shown: {{ termsProblem }}
+      </va-alert>
+
+      <va-alert v-if="rewardOverCap" color="danger" border="left" class="problem over-cap">
+        A bounty on {{ network }} can hold at most {{ adaOf(maxBountyLovelace) }} ADA while the platform is new, so
+        this one would be refused.
       </va-alert>
 
       <va-alert v-if="rewardTooSmallToAttest" color="warning" border="left" class="problem">

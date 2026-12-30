@@ -314,4 +314,31 @@ describe('LockBounty', () => {
     expect(wrapper.find('.terms').text()).toContain('network down')
     expect(wrapper.text()).toContain('tx9')
   })
+
+  it('warns before signing when the reward is over the cap this network has while the platform is new', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feedPolicyId: ORACLE_POLICY, maxBountyLovelace: 100000000 })
+    const wrapper = mountForm()
+    await flushPromises()
+    wrapper.vm.ada = 150
+    await flushPromises()
+
+    expect(wrapper.find('.over-cap').text()).toContain('at most 100 ADA')
+  })
+
+  it('says nothing about a cap at or under it, or where there is none', async () => {
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feedPolicyId: ORACLE_POLICY, maxBountyLovelace: 100000000 })
+    const capped = mountForm()
+    await flushPromises()
+    capped.vm.ada = 100
+    await flushPromises()
+
+    fetchFeeds.mockResolvedValue({ network: 'preprod', feedPolicyId: ORACLE_POLICY })
+    const uncapped = mountForm()
+    await flushPromises()
+    uncapped.vm.ada = 5000
+    await flushPromises()
+
+    expect(capped.find('.over-cap').exists()).toBe(false)
+    expect(uncapped.find('.over-cap').exists()).toBe(false)
+  })
 })
