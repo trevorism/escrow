@@ -14,6 +14,16 @@ solver's behalf. The design is in [attest/WORK_BOUNTIES.md](https://github.com/t
 Bounties on a test suite are retired: `POST /api/bounty/lock` refuses a request that names no `workItem`.
 Any already on chain still settle, and suite attestations stay as evidence for gates.
 
+# Where bounties can be locked
+
+escrow serves preprod and preview. Every request names its network, and `CardanoNetwork.ENABLED` lists the
+ones it may name, so mainnet is refused until it is deliberately enabled in a reviewed change. A mainnet
+wallet sees that refusal on the board.
+
+Once mainnet is enabled, a bounty there can hold at most 100 ADA while the platform is new. The cap is set
+per network in `escrow.max-bounty-lovelace`. The test networks have none, and the lock form warns before
+anyone signs a reward over it.
+
 # What a bounty trusts
 
 A bounty's whole trust decision is the `feed_policy` written into its datum: that policy id
