@@ -7,9 +7,20 @@
 # What a bounty pays for
 
 A bounty funds a public work item, such as a GitHub issue, and pays whoever's accepted contribution
-resolves it. The solver posts a payout claim, signed by the wallet to be paid, on their pull request; once
-the pull request merges and closes the item, the oracle attests the resolution and claims the reward on the
-solver's behalf. The design is in [attest/WORK_BOUNTIES.md](https://github.com/trevorism/attest/blob/master/WORK_BOUNTIES.md).
+resolves it. The solver names where to be paid with one line, `payout: addr1...`, in their pull request's
+description or in a comment on it; once the pull request merges and closes the item, the oracle attests the
+resolution and claims the reward on the solver's behalf. Nothing is signed and no account is needed. The
+design is in [attest/WORK_BOUNTIES.md](https://github.com/trevorism/attest/blob/master/WORK_BOUNTIES.md).
+
+# The board
+
+The board at https://escrow.trade.trevorism.com gives each role one next step. A funder locks a reward on an
+issue at `#/fund`, which needs a Trevorism login and a CIP-30 wallet. A solver opens the bounty's page,
+`#/bounty/<transaction>`, which writes the lines to paste into their pull request and asks the oracle to check
+on demand; they need neither. A funder takes an expired bounty back from the same page.
+
+A link to `#/fund?issue=<GitHub issue URL>&ada=<reward>&within=week|fortnight|month|quarter` opens the form
+filled in.
 
 Bounties on a test suite are retired: `POST /api/bounty/lock` refuses a request that names no `workItem`.
 Any already on chain still settle, and suite attestations stay as evidence for gates.

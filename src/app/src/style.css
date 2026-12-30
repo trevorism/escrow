@@ -1,1 +1,6 @@
 @import 'tailwindcss';
+
+.va-input-wrapper.stretch {
+  width: 100%;
+  --va-input-wrapper-width: 100%;
+}

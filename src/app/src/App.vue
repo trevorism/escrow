@@ -1,22 +1,23 @@
 <script setup>
+import { onMounted, onUnmounted } from 'vue'
 import { MenuBar } from '@trevorism/ui-header-bar'
-import { useAuth } from '@trevorism/ui-auth'
-import BountyBoard from './components/BountyBoard.vue'
+import { useMarket } from './market'
+import SiteFooter from './components/SiteFooter.vue'
 
-const { isAuthenticated: loggedIn, loading } = useAuth()
+const market = useMarket()
+
+onMounted(() => {
+  market.load()
+  market.loadTerms()
+})
+
+onUnmounted(market.stop)
 </script>
 
 <template>
   <menu-bar></menu-bar>
-  <bounty-board v-if="loggedIn"></bounty-board>
-  <va-alert v-else-if="loading" color="info" border="left" class="login-note">
-    Checking your session…
-  </va-alert>
-  <va-alert v-else color="warning" border="left" class="login-note">
-    Please log in to fund or claim a bounty.
-  </va-alert>
+  <main class="min-h-screen bg-slate-50 pb-16 text-slate-800">
+    <router-view />
+  </main>
+  <site-footer />
 </template>
-
-<style scoped>
-.login-note { max-width: 720px; margin: 2rem auto; }
-</style>
