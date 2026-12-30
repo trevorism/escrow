@@ -20,9 +20,9 @@ Then(/the address is tagged for a test network/) { ->
     assert scriptResponse.contains('"address":"addr_test1')
 }
 
-Then(/the address is tagged for mainnet/) { ->
-    assert scriptStatus == 200
-    assert scriptResponse =~ /"address":"addr1[a-z0-9]+"/
+Then(/the request is refused because mainnet is not enabled yet/) { ->
+    assert scriptStatus == 400, "${scriptStatus}: ${scriptResponse}"
+    assert scriptResponse?.contains("mainnet is not enabled here yet"), scriptResponse
 }
 
 Then(/the validator hash is {string}/) { String expected ->

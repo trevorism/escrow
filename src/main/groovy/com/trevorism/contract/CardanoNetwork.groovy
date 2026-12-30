@@ -9,7 +9,18 @@ import scalus.cardano.ledger.SlotConfig
 @TypeChecked
 class CardanoNetwork {
 
+    static final Set<String> ENABLED = ["preprod", "preview"] as Set<String>
+
     static Network resolve(String networkName) {
+        Network network = known(networkName)
+        if (!ENABLED.contains(networkName.toLowerCase())) {
+            throw new IllegalArgumentException("Cardano ${networkName.toLowerCase()} is not enabled here yet: bounties " +
+                    "run on preprod while the platform is tested")
+        }
+        return network
+    }
+
+    private static Network known(String networkName) {
         switch (networkName?.toLowerCase()) {
             case "mainnet": return Networks.mainnet()
             case "preview": return Networks.preview()

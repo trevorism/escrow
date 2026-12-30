@@ -156,8 +156,12 @@ class WorkBountyServiceTest {
     }
 
     @Test
-    void anAddressFromAnotherNetworkIsRefusedBeforeAnythingIsPutOnTheDocket() {
-        assertThrows(IllegalArgumentException) { service().prepareLock(workLock(network: "mainnet")) }
+    void aNetworkThatIsNotEnabledIsRefusedBeforeAnythingIsPutOnTheDocket() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service().prepareLock(workLock(network: "mainnet"))
+        }
+
+        assertTrue(thrown.message.contains("mainnet is not enabled here yet"), thrown.message)
         assertTrue(docket.registered.isEmpty())
     }
 

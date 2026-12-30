@@ -115,12 +115,13 @@ class TransactionSubmitterTest {
     }
 
     @Test
-    void aLockOnOneNetworkIsNotABountyOnAnother() {
+    void nothingIsRelayedToMainnetWhileItIsOff() {
         CapturingSubmitter submitter = new CapturingSubmitter()
         SubmitRequest mainnetRequest = request(transactionPayingTo(CONTRACT.scriptAddress(Networks.preprod())))
         mainnetRequest.network = "mainnet"
 
-        assertThrows(IllegalArgumentException) { submitter.submit(mainnetRequest) }
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) { submitter.submit(mainnetRequest) }
+        assertTrue(thrown.message.contains("mainnet is not enabled here yet"), thrown.message)
     }
 
     @Test
