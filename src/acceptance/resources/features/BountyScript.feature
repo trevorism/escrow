@@ -8,11 +8,10 @@ Feature: The deployed service serves the compiled validator
     Then the address is tagged for a test network
     And the validator hash is "81f2942f697911ea7d0e8c98958c1db9419a7c4e7def853af988d4c6"
 
-  Scenario: The mainnet bounty address comes from the same validator
+  Scenario: Mainnet is refused until it is deliberately enabled
     Given the escrow application is alive
     When I ask where bounties live on "mainnet"
-    Then the address is tagged for mainnet
-    And the validator hash is "81f2942f697911ea7d0e8c98958c1db9419a7c4e7def853af988d4c6"
+    Then the request is refused because mainnet is not enabled yet
 
   Scenario: An unknown network is rejected rather than guessed at
     Given the escrow application is alive
