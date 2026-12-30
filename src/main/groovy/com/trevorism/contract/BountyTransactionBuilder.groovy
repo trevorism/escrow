@@ -8,7 +8,6 @@ import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.backend.api.BackendService
 import com.bloxbean.cardano.client.backend.api.DefaultUtxoSupplier
-import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.quicktx.ScriptTx
@@ -137,6 +136,6 @@ class BountyTransactionBuilder {
     }
 
     protected BackendService backendService(Network network) {
-        return new KoiosBackendService(CardanoNetwork.koiosUrl(network))
+        return CardanoNetwork.koios(network)
     }
 }

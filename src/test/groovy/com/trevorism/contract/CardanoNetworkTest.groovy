@@ -4,6 +4,8 @@ import com.bloxbean.cardano.client.common.model.Networks
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertNotSame
+import static org.junit.jupiter.api.Assertions.assertSame
 import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
@@ -51,5 +53,11 @@ class CardanoNetworkTest {
     void theHelpersStillDescribeMainnetForTheDayItIsEnabled() {
         assertTrue(CardanoNetwork.isMainnet(Networks.mainnet()))
         assertTrue(CardanoNetwork.koiosUrl(Networks.mainnet()).contains("api.koios.rest"))
+    }
+
+    @Test
+    void eachNetworkSharesOneKoiosBackendHoweverOftenItIsBuilt() {
+        assertSame(CardanoNetwork.koios(Networks.preprod()), CardanoNetwork.koios(Networks.preprod()))
+        assertNotSame(CardanoNetwork.koios(Networks.preprod()), CardanoNetwork.koios(Networks.preview()))
     }
 }
