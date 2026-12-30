@@ -38,8 +38,8 @@ class BountyController {
     }
 
     @Tag(name = "Bounty Operations")
-    @Operation(summary = "Feeds the oracle currently has open, and what locking against them costs up front, so a "
-            + "funder can pick one instead of transcribing it")
+    @Operation(summary = "The oracle's terms for a new bounty: the feed policy it mints under, its settlement fee and "
+            + "minimum reward, and the feeds it has open")
     @Get(value = "/feeds", produces = MediaType.APPLICATION_JSON)
     FeedDirectory feeds(@QueryValue(defaultValue = "preprod") String network) {
         return feeSchedule.directoryOn(network)

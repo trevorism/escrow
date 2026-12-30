@@ -4,7 +4,8 @@ import io.micronaut.core.annotation.Introspected
 import io.swagger.v3.oas.annotations.media.Schema
 
 @Introspected
-@Schema(description = "The feeds an oracle offers on a network; a bounty may still name a feed that is not listed here")
+@Schema(description = "What an oracle offers on a network: the policy it mints feeds under, its terms for a new "
+        + "bounty, and the feeds it has open")
 class FeedDirectory {
 
     @Schema(description = "Cardano network these feeds live on")
