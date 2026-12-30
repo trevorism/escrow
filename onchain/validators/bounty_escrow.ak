@@ -352,7 +352,11 @@ const badge_policy: PolicyId = #"7070"
 
 const badge_name: AssetName = "badge"
 
-fn escrow_input_holding(index: Int, address: Address, value: assets.Assets) -> Input {
+fn escrow_input_holding(
+  index: Int,
+  address: Address,
+  value: assets.Assets,
+) -> Input {
   Input {
     output_reference: OutputReference {
       transaction_id: #"d4d4",
@@ -381,7 +385,11 @@ test claim_rejects_a_second_bounty_at_a_stake_variant_of_the_script_address() fa
     ),
     inputs: [
       escrow_input(0),
-      escrow_input_holding(1, stake_variant_address, assets.from_lovelace(reward)),
+      escrow_input_holding(
+        1,
+        stake_variant_address,
+        assets.from_lovelace(reward),
+      ),
     ],
   }
   call(Claim { payload }, tx)
@@ -389,8 +397,8 @@ test claim_rejects_a_second_bounty_at_a_stake_variant_of_the_script_address() fa
 
 fn claim_of_a_bounty_holding_a_badge(outputs: List<Output>) -> Bool {
   let payload = base_payload()
-  let holding =
-    assets.from_lovelace(reward) |> assets.add(badge_policy, badge_name, 1)
+  let holding = assets.from_lovelace(reward)
+    |> assets.add(badge_policy, badge_name, 1)
   let tx = Transaction {
     ..claim_tx(attestation_for(payload), outputs, 6_000),
     inputs: [escrow_input_holding(0, escrow_address, holding)],
