@@ -9,6 +9,7 @@ import com.bloxbean.cardano.client.common.model.Networks
 import org.junit.jupiter.api.Test
 
 import static org.junit.jupiter.api.Assertions.assertEquals
+import static org.junit.jupiter.api.Assertions.assertSame
 import static org.junit.jupiter.api.Assertions.assertThrows
 import static org.junit.jupiter.api.Assertions.assertTrue
 
@@ -187,5 +188,13 @@ class UtxoResolverTest {
     @Test
     void noAddressAtAllIsRefusedBeforeAnyLookup() {
         assertThrows(IllegalArgumentException) { new UtxoResolver().utxosAt(PREPROD, null) }
+    }
+
+    @Test
+    void everyLookupOnANetworkReusesOneBackendRatherThanBuildingAnother() {
+        UtxoResolver resolver = new UtxoResolver()
+
+        assertSame(resolver.backendService(Networks.preprod()), resolver.backendService(Networks.preprod()),
+                "equal Networks hash differently, so a cache keyed by Network kept a new backend per lookup")
     }
 }

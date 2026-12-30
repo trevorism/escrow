@@ -5,7 +5,6 @@ import co.nstant.in.cbor.model.DataItem
 import co.nstant.in.cbor.model.Map as CborMap
 import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.backend.api.BackendService
-import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.plutus.spec.PlutusScript
 import com.bloxbean.cardano.client.transaction.spec.Transaction
@@ -16,7 +15,6 @@ import com.trevorism.contract.BountyContract
 import com.trevorism.contract.CardanoNetwork
 import com.trevorism.model.SubmitRequest
 import com.trevorism.model.SubmittedTransaction
-import groovy.transform.Memoized
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 import org.slf4j.Logger
@@ -165,8 +163,7 @@ class TransactionSubmitter {
         Thread.sleep(millis)
     }
 
-    @Memoized
     protected BackendService backendService(Network network) {
-        return new KoiosBackendService(CardanoNetwork.koiosUrl(network))
+        return CardanoNetwork.koios(network)
     }
 }

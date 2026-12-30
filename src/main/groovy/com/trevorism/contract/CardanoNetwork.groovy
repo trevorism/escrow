@@ -1,15 +1,21 @@
 package com.trevorism.contract
 
+import com.bloxbean.cardano.client.backend.api.BackendService
 import com.bloxbean.cardano.client.backend.koios.Constants
+import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.common.model.Networks
 import groovy.transform.TypeChecked
 import scalus.cardano.ledger.SlotConfig
 
+import java.util.concurrent.ConcurrentHashMap
+
 @TypeChecked
 class CardanoNetwork {
 
     static final Set<String> ENABLED = ["preprod", "preview"] as Set<String>
+
+    private static final ConcurrentHashMap<String, BackendService> KOIOS_BACKENDS = new ConcurrentHashMap<>()
 
     static Network resolve(String networkName) {
         Network network = known(networkName)
@@ -49,6 +55,10 @@ class CardanoNetwork {
             return Constants.KOIOS_MAINNET_URL
         }
         return isPreview(network) ? Constants.KOIOS_PREVIEW_URL : Constants.KOIOS_PREPROD_URL
+    }
+
+    static BackendService koios(Network network) {
+        return KOIOS_BACKENDS.computeIfAbsent(koiosUrl(network)) { String url -> new KoiosBackendService(url) }
     }
 
     static void requireAddressOn(String role, String address, Network network) {

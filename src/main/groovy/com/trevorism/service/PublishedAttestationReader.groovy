@@ -3,7 +3,6 @@ package com.trevorism.service
 import com.bloxbean.cardano.client.api.model.Result
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.backend.api.BackendService
-import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.backend.model.metadata.MetadataJSONContent
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.util.HexUtil
@@ -12,7 +11,6 @@ import com.trevorism.contract.AttestationMetadataCodec
 import com.trevorism.contract.AttestationPayload
 import com.trevorism.contract.AttestationPayloadCodec
 import com.trevorism.contract.CardanoNetwork
-import groovy.transform.Memoized
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
 
@@ -79,8 +77,7 @@ class PublishedAttestationReader {
         return result.value ?: []
     }
 
-    @Memoized
     protected BackendService backendService(Network network) {
-        return new KoiosBackendService(CardanoNetwork.koiosUrl(network))
+        return CardanoNetwork.koios(network)
     }
 }
