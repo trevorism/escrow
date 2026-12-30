@@ -25,6 +25,8 @@ attest:
 docket:
   url: https://docket.project.trevorism.com
 escrow:
+  max-bounty-lovelace:
+    mainnet: 100000000
   settlement-fee:
     networks: preprod
     cost-lovelace: 1000000

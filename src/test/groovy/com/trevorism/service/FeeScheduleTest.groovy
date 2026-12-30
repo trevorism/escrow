@@ -31,10 +31,11 @@ class FeeScheduleTest {
         String identity = options.containsKey("publisher") ? (String) options.publisher : publisher()
         String feeds = options.containsKey("feeds") ? (String) options.feeds : ONE_FEED
         String networks = options.containsKey("networks") ? (String) options.networks : "preprod"
+        BountyLimits limits = options.containsKey("limits") ? (BountyLimits) options.limits : BountyLimits.NONE
         StubDirectory directory = new StubDirectory(["/api/oracle/publisher": identity,
                                                      "/api/oracle/script": OracleDirectoryTest.SCRIPT,
                                                      "/api/oracle/feeds": feeds])
-        return new FeeSchedule(directory, new SettlementFeeTerms(networks, 600_000L, 100L, 1_000_000L))
+        return new FeeSchedule(directory, new SettlementFeeTerms(networks, 600_000L, 100L, 1_000_000L), limits)
     }
 
     static BigInteger ada(long whole) {
@@ -74,7 +75,7 @@ class FeeScheduleTest {
     @Test
     void anOracleThatCannotBeAskedChargesNothingRatherThanGuessingWhereToSendIt() {
         StubDirectory unreachable = new StubDirectory([:])
-        FeeSchedule fees = new FeeSchedule(unreachable, new SettlementFeeTerms("preprod", 600_000L, 100L, 1_000_000L))
+        FeeSchedule fees = new FeeSchedule(unreachable, new SettlementFeeTerms("preprod", 600_000L, 100L, 1_000_000L), BountyLimits.NONE)
 
         assertNull(fees.directoryOn("preprod").settlementFee)
         assertNull(fees.owedFor("preprod", POLICY, ada(50)))
@@ -122,5 +123,17 @@ class FeeScheduleTest {
         assertFalse(FeeSchedule.belongsTo(PLATFORM_ADDRESS, KEY_HASH, "mainnet"))
         assertFalse(FeeSchedule.belongsTo("not an address", KEY_HASH, "preprod"))
         assertFalse(FeeSchedule.belongsTo(null, KEY_HASH, "preprod"))
+    }
+
+    @Test
+    void theDirectoryNamesTheCapSoTheFormCanWarnBeforeAnyoneSigns() {
+        FeedDirectory listed = schedule(limits: new BountyLimits(0L, 25_000_000L, 0L)).directoryOn("preprod")
+
+        assertEquals(25_000_000L, listed.maxBountyLovelace)
+    }
+
+    @Test
+    void noCapIsReportedAsZero() {
+        assertEquals(0L, schedule().directoryOn("preprod").maxBountyLovelace)
     }
 }
