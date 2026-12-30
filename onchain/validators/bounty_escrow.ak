@@ -3,7 +3,7 @@ use aiken/collection/list
 use aiken/crypto.{VerificationKeyHash, blake2b_256}
 use aiken/interval
 use cardano/address.{Address, Inline, Script, VerificationKey}
-use cardano/assets.{AssetName, PolicyId, lovelace_of, quantity_of}
+use cardano/assets.{AssetName, Assets, PolicyId, flatten, merge, quantity_of}
 use cardano/transaction.{
   InlineDatum, Input, NoDatum, Output, OutputReference, Transaction, find_input,
 }
@@ -27,16 +27,26 @@ fn feed_reference(
   attestation
 }
 
-fn paid_to(outputs: List<Output>, recipient: Address) -> Int {
+fn paid_to(outputs: List<Output>, recipient: Address) -> Assets {
   list.reduce(
     outputs,
-    0,
+    assets.zero,
     fn(total, output) {
       if output.address == recipient {
-        total + lovelace_of(output.value)
+        merge(total, output.value)
       } else {
         total
       }
+    },
+  )
+}
+
+fn covers(paid: Assets, owed: Assets) -> Bool {
+  list.all(
+    flatten(owed),
+    fn(asset) {
+      let (policy, name, quantity) = asset
+      quantity_of(paid, policy, name) >= quantity
     },
   )
 }
@@ -50,14 +60,12 @@ validator bounty_escrow {
   ) {
     expect Some(bounty) = datum
     expect Some(own_input) = find_input(self.inputs, own_ref)
-    let own_address = own_input.output.address
+    let own_credential = own_input.output.address.payment_credential
 
     expect [_only_one] = list.filter(
       self.inputs,
-      fn(input) { input.output.address == own_address },
+      fn(input) { input.output.address.payment_credential == own_credential },
     )
-
-    let locked = lovelace_of(own_input.output.value)
 
     when redeemer is {
       Claim { payload } -> {
@@ -69,7 +77,7 @@ validator bounty_escrow {
           satisfies(payload, bounty),
           now <= bounty.deadline,
           attestation.observed_at >= bounty.opened_at,
-          paid_to(self.outputs, payload.payee) >= locked,
+          covers(paid_to(self.outputs, payload.payee), own_input.output.value),
         }
       }
 
@@ -332,6 +340,98 @@ test claim_rejects_two_script_inputs() fail {
     inputs: [escrow_input(0), escrow_input(1)],
   }
   call(Claim { payload }, tx)
+}
+
+const stake_variant_address: Address =
+  Address {
+    payment_credential: Script(#"c3c3"),
+    stake_credential: Some(Inline(VerificationKey(#"5555"))),
+  }
+
+const badge_policy: PolicyId = #"7070"
+
+const badge_name: AssetName = "badge"
+
+fn escrow_input_holding(
+  index: Int,
+  address: Address,
+  value: assets.Assets,
+) -> Input {
+  Input {
+    output_reference: OutputReference {
+      transaction_id: #"d4d4",
+      output_index: index,
+    },
+    output: Output {
+      address,
+      value,
+      datum: InlineDatum(base_bounty()),
+      reference_script: None,
+    },
+  }
+}
+
+fn paying(recipient: Address, value: assets.Assets) -> Output {
+  Output { address: recipient, value, datum: NoDatum, reference_script: None }
+}
+
+test claim_rejects_a_second_bounty_at_a_stake_variant_of_the_script_address() fail {
+  let payload = base_payload()
+  let tx = Transaction {
+    ..claim_tx(
+      attestation_for(payload),
+      [payment(payee_address, reward)],
+      6_000,
+    ),
+    inputs: [
+      escrow_input(0),
+      escrow_input_holding(
+        1,
+        stake_variant_address,
+        assets.from_lovelace(reward),
+      ),
+    ],
+  }
+  call(Claim { payload }, tx)
+}
+
+fn claim_of_a_bounty_holding_a_badge(outputs: List<Output>) -> Bool {
+  let payload = base_payload()
+  let holding = assets.from_lovelace(reward)
+    |> assets.add(badge_policy, badge_name, 1)
+  let tx = Transaction {
+    ..claim_tx(attestation_for(payload), outputs, 6_000),
+    inputs: [escrow_input_holding(0, escrow_address, holding)],
+  }
+  call(Claim { payload }, tx)
+}
+
+test claim_rejects_keeping_a_token_the_bounty_holds() {
+  !claim_of_a_bounty_holding_a_badge([payment(payee_address, reward)])
+}
+
+test claim_pays_the_payee_every_token_the_bounty_holds() {
+  claim_of_a_bounty_holding_a_badge(
+    [
+      paying(
+        payee_address,
+        assets.from_lovelace(reward) |> assets.add(badge_policy, badge_name, 1),
+      ),
+    ],
+  )
+}
+
+test claim_may_split_what_it_pays_the_payee_across_outputs() {
+  claim_of_a_bounty_holding_a_badge(
+    [
+      payment(payee_address, reward),
+      paying(
+        payee_address,
+        assets.from_lovelace(2_000_000)
+          |> assets.add(badge_policy, badge_name, 1),
+      ),
+    ],
+  )
 }
 
 test claim_rejects_missing_feed_reference() fail {
