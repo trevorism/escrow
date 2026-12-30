@@ -26,6 +26,20 @@ import org.slf4j.LoggerFactory
 @TypeChecked
 class TransactionSubmitter {
 
+    static final int MAX_ATTEMPTS = 3
+    static final long BACKOFF_MILLIS = 1000L
+
+    static final List<String> INFRASTRUCTURE_MARKERS = [
+            "txcmdtxsubmitconnectionerror",
+            "network.socket",
+            "connection refused",
+            "connection reset",
+            "broken pipe",
+            "bad gateway",
+            "service unavailable",
+            "gateway timeout",
+            "read timed out"].asImmutable()
+
     private static final Logger log = LoggerFactory.getLogger(TransactionSubmitter)
 
     private final BountyContract contract
@@ -95,15 +109,60 @@ class TransactionSubmitter {
     }
 
     protected SubmittedTransaction broadcast(Network network, String networkName, Transaction assembled) {
-        Result<String> result
-        try {
-            result = backendService(network).transactionService.submitTransaction(assembled.serialize())
-        } catch (Exception e) {
-            throw new IllegalStateException("Could not reach the network to submit the transaction: ${e.message}", e)
+        byte[] payload = bytesOf(assembled)
+        Exception unreachable = null
+        SubmittedTransaction refused = null
+
+        for (int attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
+            unreachable = null
+            refused = null
+            try {
+                Result<String> result = backendService(network).transactionService.submitTransaction(payload)
+                if (result.isSuccessful()) {
+                    log.info("Submitted a bounty transaction to {} on attempt {}", networkName, attempt)
+                    return new SubmittedTransaction(result.value, networkName, true, null)
+                }
+                refused = new SubmittedTransaction(result.value, networkName, false, result.response)
+                if (!worthRetrying(result.response)) {
+                    log.info("The network refused a bounty transaction on {}: {}", networkName, result.response)
+                    return refused
+                }
+            } catch (Exception e) {
+                unreachable = e
+            }
+            if (attempt < MAX_ATTEMPTS) {
+                log.warn("Could not submit to {} on attempt {} of {}, retrying: {}", networkName, attempt,
+                        MAX_ATTEMPTS, unreachable ? unreachable.message : refused.message)
+                pause(BACKOFF_MILLIS * attempt)
+            }
         }
-        log.info("Submitted a bounty transaction to {}: accepted={}", networkName, result.isSuccessful())
-        return new SubmittedTransaction(result.value, networkName, result.isSuccessful(),
-                result.isSuccessful() ? null : result.response)
+
+        if (unreachable) {
+            throw new IllegalStateException("Could not reach the network to submit the transaction after " +
+                    "${MAX_ATTEMPTS} attempts: ${unreachable.message}", unreachable)
+        }
+        log.warn("Gave up submitting to {} after {} attempts: {}", networkName, MAX_ATTEMPTS, refused.message)
+        return refused
+    }
+
+    static boolean worthRetrying(String response) {
+        if (!response) {
+            return false
+        }
+        String lowered = response.toLowerCase()
+        return INFRASTRUCTURE_MARKERS.any { String marker -> lowered.contains(marker) }
+    }
+
+    private static byte[] bytesOf(Transaction assembled) {
+        try {
+            return assembled.serialize()
+        } catch (Exception e) {
+            throw new IllegalArgumentException("The assembled transaction cannot be encoded: ${e.message}", e)
+        }
+    }
+
+    protected void pause(long millis) {
+        Thread.sleep(millis)
     }
 
     @Memoized
