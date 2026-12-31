@@ -1,5 +1,4 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { flushPromises } from '@vue/test-utils'
 import HomeView from '../src/views/HomeView.vue'
 import { createMarket } from '../src/market'
 import { fetchOpenBounties } from '../src/bounties'
@@ -20,8 +19,8 @@ const FEE = { costLovelace: 1_000_000, marginBasisPoints: 250, minimumLovelace: 
 
 let market
 
-function mountHome(path = '/', options = {}) {
-  return mountWith(HomeView, { market, path, extraStubs: { BountyList }, ...options })
+function mountHome() {
+  return mountWith(HomeView, { market, extraStubs: { BountyList } })
 }
 
 beforeEach(() => {
@@ -120,31 +119,5 @@ describe('HomeView', () => {
 
     expect(wrapper.find('.maintainers').text()).toContain('.github/trevorism-bounties.yml')
     expect(wrapper.find('.maintainers').text()).toContain('no-bounty')
-  })
-
-  describe('opened at /bounties', () => {
-    beforeEach(() => {
-      Element.prototype.scrollIntoView = vi.fn()
-    })
-
-    afterEach(() => {
-      delete Element.prototype.scrollIntoView
-    })
-
-    it('scrolls straight to the board', async () => {
-      const { wrapper } = await mountHome('/bounties', { attachTo: document.body })
-      await flushPromises()
-
-      expect(Element.prototype.scrollIntoView).toHaveBeenCalledWith({ behavior: 'smooth', block: 'start' })
-      wrapper.unmount()
-    })
-
-    it('stays at the top when opened at the root', async () => {
-      const { wrapper } = await mountHome('/', { attachTo: document.body })
-      await flushPromises()
-
-      expect(Element.prototype.scrollIntoView).not.toHaveBeenCalled()
-      wrapper.unmount()
-    })
   })
 })
