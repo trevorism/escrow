@@ -1,5 +1,7 @@
 package com.trevorism.contract
 
+import com.bloxbean.cardano.client.address.AddressProvider
+import com.bloxbean.cardano.client.address.Credential
 import com.bloxbean.cardano.client.api.ProtocolParamsSupplier
 import com.bloxbean.cardano.client.api.ScriptSupplier
 import com.bloxbean.cardano.client.api.TransactionEvaluator
@@ -18,6 +20,7 @@ import com.bloxbean.cardano.client.plutus.spec.ConstrPlutusData
 import com.bloxbean.cardano.client.plutus.spec.PlutusData
 import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.transaction.spec.Transaction
+import com.bloxbean.cardano.client.transaction.spec.TransactionInput
 import com.bloxbean.cardano.client.util.HexUtil
 import com.fasterxml.jackson.databind.ObjectMapper
 import org.junit.jupiter.api.Test
@@ -37,6 +40,8 @@ class ClaimRefundEvaluationTest {
             "addr_test1qz2fxv2umyhttkxyxp8x0dlpdt3k6cwng5pxj3jhsydzer3jcu5d8ps7zex2k2xt3uqxgjqnnj83ws8lhrn648jjxtwq2ytjqp"
     static final String FUNDER_ADDRESS = CLAIMANT
     static final String FUNDER_KEY_HASH = "9493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e"
+    static final String WALLETS_OTHER_ADDRESS = AddressProvider.getEntAddress(
+            Credential.fromKey("32c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dc"), Networks.preprod()).toBech32()
     static final String FEED_POLICY = "7ba76b4da463398ce8df18cf9070b236e660583c23c9455e24a97874"
     static final String FEED_NAME = "testsuite:acceptance"
     static final String SUBJECT = "1f0c2a9b3d4e5f60718293a4b5c6d7e8f9a0b1c2"
@@ -116,6 +121,26 @@ class ClaimRefundEvaluationTest {
                 .address(CLAIMANT)
                 .amount([Amount.lovelace(BigInteger.valueOf(100_000_000L))])
                 .build()
+    }
+
+    static Utxo walletCoin(String txHashByte, List<Amount> holding = [Amount.lovelace(BigInteger.valueOf(20_000_000L))]) {
+        return Utxo.builder()
+                .txHash(txHashByte.repeat(32))
+                .outputIndex(1)
+                .address(WALLETS_OTHER_ADDRESS)
+                .amount(holding)
+                .build()
+    }
+
+    static RefundContext refundAfterTheDeadline(Map fields) {
+        RefundContext context = new RefundContext(bountyUtxo: bountyUtxo(), funderKeyHash: FUNDER_KEY_HASH,
+                validFromSlot: slotAt(DEADLINE + 60_000L), validToSlot: slotAt(DEADLINE + 120_000L))
+        fields.each { Object field, Object value -> context[(String) field] = value }
+        return context
+    }
+
+    static Set<String> inputsOf(List<TransactionInput> inputs) {
+        return inputs.collect { TransactionInput input -> "${input.transactionId}#${input.index}".toString() } as Set
     }
 
     static class EvaluatingBuilder extends BountyTransactionBuilder {
@@ -250,15 +275,80 @@ class ClaimRefundEvaluationTest {
     void refundPassesTheValidatorAfterTheDeadline() {
         BountyTransactionBuilder builder = new EvaluatingBuilder([bountyUtxo(), spenderUtxo()])
 
-        String cbor = builder.prepareRefund("preprod", new RefundContext(
-                bountyUtxo: bountyUtxo(),
-                funderAddress: FUNDER_ADDRESS,
-                validFromSlot: slotAt(DEADLINE + 60_000L),
-                validToSlot: slotAt(DEADLINE + 120_000L)))
+        String cbor = builder.prepareRefund("preprod", refundAfterTheDeadline(refundAddress: FUNDER_ADDRESS))
 
         Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
         assertTrue(transaction.witnessSet.redeemers[0].exUnits.mem > BigInteger.ZERO)
-        assertTrue(transaction.body.requiredSigners.size() == 1, "refund must require the funder signature")
+        assertEquals([FUNDER_KEY_HASH], transaction.body.requiredSigners.collect { HexUtil.encodeHexString(it) },
+                "refund must require the funder signature")
+    }
+
+    @Test
+    void aWalletWhoseCoinsMovedOffTheFundingAddressStillReclaims() {
+        Utxo coin = walletCoin("dd")
+        BountyTransactionBuilder builder = new EvaluatingBuilder([bountyUtxo(), coin])
+
+        String cbor = builder.prepareRefund("preprod",
+                refundAfterTheDeadline(refundAddress: WALLETS_OTHER_ADDRESS, fundingUtxos: [coin]))
+
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+        assertEquals([FUNDER_KEY_HASH], transaction.body.requiredSigners.collect { HexUtil.encodeHexString(it) },
+                "the key in the datum signs, whichever address pays the fee")
+        assertEquals(["aa".repeat(32) + "#0", "dd".repeat(32) + "#1"] as Set, inputsOf(transaction.body.inputs))
+        assertEquals(["dd".repeat(32) + "#1"] as Set, inputsOf(transaction.body.collateral))
+        BigInteger returned = transaction.body.outputs.findAll { it.address == WALLETS_OTHER_ADDRESS }
+                .sum { it.value.coin } as BigInteger
+        assertTrue(returned > LOCKED, "the reward and the change both return to the wallet: ${returned}")
+        assertTrue(transaction.body.outputs.every { it.address == WALLETS_OTHER_ADDRESS },
+                "nothing is paid anywhere but the wallet")
+    }
+
+    @Test
+    void aFreshRefundAddressNeedsNoCoinsOfItsOwn() {
+        Utxo coin = walletCoin("dd")
+        BountyTransactionBuilder builder = new EvaluatingBuilder([bountyUtxo(), coin])
+
+        String cbor = builder.prepareRefund("preprod",
+                refundAfterTheDeadline(refundAddress: FUNDER_ADDRESS, fundingUtxos: [coin]))
+
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+        assertEquals(["aa".repeat(32) + "#0", "dd".repeat(32) + "#1"] as Set, inputsOf(transaction.body.inputs))
+        assertTrue(transaction.body.outputs.every { it.address == FUNDER_ADDRESS })
+    }
+
+    @Test
+    void collateralTheWalletSetAsideIsUsedAsIs() {
+        Utxo coin = walletCoin("dd")
+        Utxo collateral = walletCoin("ee", [Amount.lovelace(BigInteger.valueOf(5_000_000L))])
+        BountyTransactionBuilder builder = new EvaluatingBuilder([bountyUtxo(), coin, collateral])
+
+        String cbor = builder.prepareRefund("preprod", refundAfterTheDeadline(refundAddress: WALLETS_OTHER_ADDRESS,
+                fundingUtxos: [coin], collateralUtxos: [collateral]))
+
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+        assertEquals(["ee".repeat(32) + "#1"] as Set, inputsOf(transaction.body.collateral))
+    }
+
+    @Test
+    void aCoinCarryingTokensIsNeverCollateral() {
+        Utxo tokens = walletCoin("dd", [Amount.lovelace(BigInteger.valueOf(90_000_000L)),
+                                        new Amount(feedUnit(), BigInteger.ONE)])
+        Utxo plain = walletCoin("ee", [Amount.lovelace(BigInteger.valueOf(3_000_000L))])
+        Utxo larger = walletCoin("ff", [Amount.lovelace(BigInteger.valueOf(8_000_000L))])
+
+        assertEquals([larger], BountyTransactionBuilder.collateralAmong([tokens, plain, larger]))
+        assertEquals([], BountyTransactionBuilder.collateralAmong([tokens]))
+    }
+
+    @Test
+    void aRefundSignedByTheWrongKeyFailsTheValidator() {
+        Utxo coin = walletCoin("dd")
+        BountyTransactionBuilder builder = new EvaluatingBuilder([bountyUtxo(), coin])
+
+        assertRejectedByValidator {
+            builder.prepareRefund("preprod", refundAfterTheDeadline(refundAddress: WALLETS_OTHER_ADDRESS,
+                    fundingUtxos: [coin], funderKeyHash: "32c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dc"))
+        }
     }
 
     @Test
@@ -266,11 +356,8 @@ class ClaimRefundEvaluationTest {
         BountyTransactionBuilder builder = new EvaluatingBuilder([bountyUtxo(), spenderUtxo()])
 
         assertRejectedByValidator {
-            builder.prepareRefund("preprod", new RefundContext(
-                    bountyUtxo: bountyUtxo(),
-                    funderAddress: FUNDER_ADDRESS,
-                    validFromSlot: slotAt(OBSERVED_AT),
-                    validToSlot: slotAt(OBSERVED_AT + 60_000L)))
+            builder.prepareRefund("preprod", refundAfterTheDeadline(refundAddress: FUNDER_ADDRESS,
+                    validFromSlot: slotAt(OBSERVED_AT), validToSlot: slotAt(OBSERVED_AT + 60_000L)))
         }
     }
 }

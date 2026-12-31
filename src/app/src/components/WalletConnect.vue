@@ -33,7 +33,12 @@ async function connect(wallet) {
     if (walletNetwork !== market.state.network) {
       throw new Error(`${wallet.label} is on ${walletNetwork}. Switch it to ${market.state.network}, then connect again.`)
     }
-    const connected = { adapter: wallet, label: wallet.label, address: session.address }
+    const connected = {
+      adapter: wallet,
+      label: wallet.label,
+      address: session.address,
+      addresses: session.addresses?.length ? session.addresses : [session.address]
+    }
     market.connected(connected)
     emit('connected', connected)
   } catch (e) {

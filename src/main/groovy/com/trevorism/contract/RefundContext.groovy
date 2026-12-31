@@ -7,7 +7,10 @@ import groovy.transform.TypeChecked
 class RefundContext {
 
     Utxo bountyUtxo
-    String funderAddress
+    String funderKeyHash
+    String refundAddress
+    List<Utxo> fundingUtxos = []
+    List<Utxo> collateralUtxos = []
     long validFromSlot
     long validToSlot
 }

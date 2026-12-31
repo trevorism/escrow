@@ -19,16 +19,24 @@ const error = ref('')
 const transactionId = ref('')
 
 const wallet = computed(() => market.state.wallet)
-const isFunder = computed(() => Boolean(wallet.value) && paymentKeyHashOf(wallet.value.address) === props.bounty.funderKeyHash)
+const isFunder = computed(() =>
+  (wallet.value?.addresses ?? [wallet.value?.address]).some((address) => paymentKeyHashOf(address) === props.bounty.funderKeyHash)
+)
 
 async function reclaim() {
   busy.value = true
   error.value = ''
   try {
+    const coins = await wallet.value.adapter.coins()
+    if (!coins.funding.length) {
+      throw new Error('Reclaiming costs a network fee, and this wallet has no free coins to pay it. Add about 5 ADA to it, then try again.')
+    }
     const unsigned = await prepareRefund({
       network: props.network,
-      funderAddress: wallet.value.address,
-      bountyUtxo: props.bounty.utxo
+      refundAddress: wallet.value.address,
+      bountyUtxo: props.bounty.utxo,
+      fundingUtxos: coins.funding,
+      collateralUtxos: coins.collateral
     })
     const result = await signAndSubmit(wallet.value.adapter, props.network, unsigned.cborHex)
     if (!result.accepted) {

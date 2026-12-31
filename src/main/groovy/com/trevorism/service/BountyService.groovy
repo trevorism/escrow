@@ -32,6 +32,7 @@ import jakarta.inject.Singleton
 @TypeChecked
 class BountyService {
 
+    static final int MAX_COLLATERAL_INPUTS = 3
     static final String SIGN_AND_SUBMIT =
             "Sign this CBOR with your wallet and submit it to the network; the service never holds a key"
     static final String NAME_A_WORK_ITEM = "Bounties are locked on a public work item: name one in workItem, such " +
@@ -172,15 +173,23 @@ class BountyService {
 
     UnsignedTransaction prepareRefund(RefundRequest request) {
         Network network = CardanoNetwork.resolve(request.network)
-        CardanoNetwork.requireAddressOn("funder", request.funderAddress, network)
+        String refundAddress = request.refundAddress ?: request.funderAddress
+        CardanoNetwork.requireAddressOn("refund", refundAddress, network)
+        requireAtMost(UtxoResolver.MAX_FUNDING_INPUTS, "funding", request.fundingUtxos)
+        requireAtMost(MAX_COLLATERAL_INPUTS, "collateral", request.collateralUtxos)
         Utxo bountyUtxo = resolver.resolve(network, "bounty", request.bountyUtxo)
         BountyDatum datum = BountyCodec.fromUtxo(bountyUtxo)
-        requireFunder(datum, request.funderAddress)
+        if (!request.fundingUtxos) {
+            requireFunder(datum, refundAddress)
+        }
         ValidityWindow window = ValidityWindow.forRefund(network, now(), datum.deadline)
 
         RefundContext context = new RefundContext(
                 bountyUtxo: bountyUtxo,
-                funderAddress: request.funderAddress,
+                funderKeyHash: datum.funderKeyHash,
+                refundAddress: refundAddress,
+                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
+                collateralUtxos: resolver.resolveAll(network, "collateral", request.collateralUtxos),
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
         return unsigned(builder.prepareRefund(request.network, context), request.network)
@@ -196,6 +205,12 @@ class BountyService {
 
     private List<Utxo> funding(Network network, List<UtxoReference> requested, String address) {
         return requested ? resolver.resolveAll(network, "funding", requested) : resolver.selectFunding(network, address)
+    }
+
+    private static void requireAtMost(int limit, String role, List<UtxoReference> references) {
+        if (references && references.size() > limit) {
+            throw new IllegalArgumentException("A refund takes at most ${limit} ${role} utxos, not ${references.size()}")
+        }
     }
 
     static void requireFunder(BountyDatum datum, String funderAddress) {
