@@ -1,6 +1,5 @@
 <script setup>
-import { computed, nextTick, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { computed } from 'vue'
 import { useMarket } from '../market'
 import { formatAda } from '../bounties'
 import BountyList from '../components/BountyList.vue'
@@ -9,7 +8,6 @@ const FAUCET = 'https://docs.cardano.org/cardano-testnets/tools/faucet'
 
 const market = useMarket()
 const state = market.state
-const route = useRoute()
 
 const open = computed(() => state.bounties.filter((bounty) => !bounty.expired))
 const waitingLovelace = computed(() => open.value.reduce((sum, bounty) => sum + Number(bounty.lovelace ?? 0), 0))
@@ -24,17 +22,6 @@ const feeRule = computed(() => {
   const percent = Number(fee.marginBasisPoints) / 100
   return `a settlement fee of ${formatAda(fee.costLovelace)} ADA plus ${percent}% of the reward, at least ${formatAda(fee.minimumLovelace)} ADA`
 })
-
-watch(
-  () => route.name,
-  async (name) => {
-    if (name === 'bounties') {
-      await nextTick()
-      document.getElementById('bounties')?.scrollIntoView?.({ behavior: 'smooth', block: 'start' })
-    }
-  },
-  { immediate: true }
-)
 </script>
 
 <template>
@@ -113,7 +100,7 @@ watch(
       </ol>
     </section>
 
-    <div id="bounties" class="mx-auto max-w-5xl scroll-mt-4 px-4 sm:px-6">
+    <div id="bounties" class="mx-auto max-w-5xl px-4 sm:px-6">
       <bounty-list :bounties="state.bounties" :pending="state.pending" :closed="state.closed" :now="state.now"
                    :network="state.network" :loaded="state.loaded" :loading="state.loading" :error="state.error"
                    @refresh="market.load()" />

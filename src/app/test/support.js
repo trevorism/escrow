@@ -29,11 +29,10 @@ export async function routerAt(path, history = createMemoryHistory()) {
   return router
 }
 
-export async function mountWith(component, { market, path = '/', props = {}, extraStubs = {}, attachTo, history } = {}) {
+export async function mountWith(component, { market, path = '/', props = {}, extraStubs = {}, history } = {}) {
   const router = await routerAt(path, history)
   const wrapper = mount(component, {
     props,
-    attachTo,
     global: { plugins: [router], provide: { [MARKET]: market }, stubs: { ...stubs, ...extraStubs } }
   })
   return { wrapper, router }

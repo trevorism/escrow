@@ -11,12 +11,18 @@ export const routes = [
   { path: '/:unknown(.*)*', redirect: '/' }
 ]
 
+const HOME_PAGE = ['home', 'bounties']
+
+function scrollFor(to, from, saved) {
+  if (saved) {
+    return saved
+  }
+  if (to.name === 'bounties') {
+    return { el: '#bounties', top: 16, behavior: HOME_PAGE.includes(from.name) ? 'smooth' : 'auto' }
+  }
+  return { top: 0 }
+}
+
 export function createAppRouter(history = createWebHashHistory()) {
-  return createRouter({
-    history,
-    routes,
-    scrollBehavior(to, from, saved) {
-      return saved ?? { top: 0 }
-    }
-  })
+  return createRouter({ history, routes, scrollBehavior: scrollFor })
 }
