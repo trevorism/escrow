@@ -360,6 +360,67 @@ class BountyServiceTest {
     }
 
     @Test
+    void refundFromTheFundingAddressPaysAndSignsFromIt() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder,
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR))]))
+
+        service.prepareRefund(new RefundRequest(network: "preprod", funderAddress: FUNDER, bountyUtxo: reference("aa".repeat(32))))
+
+        assertEquals(FUNDER, builder.refund.refundAddress)
+        assertEquals(FUNDER_KEY_HASH, builder.refund.funderKeyHash)
+        assertEquals([], builder.refund.fundingUtxos)
+        assertEquals([], builder.refund.collateralUtxos)
+    }
+
+    @Test
+    void aWalletThatSuppliesItsCoinsReclaimsToAnyOfItsAddresses() {
+        RecordingBuilder builder = new RecordingBuilder()
+        BountyService service = new FixedClockService(builder, resolverWith([
+                ("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR)),
+                ("dd".repeat(32)): plainUtxo("dd".repeat(32)),
+                ("ee".repeat(32)): plainUtxo("ee".repeat(32))]))
+
+        service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: STRANGER,
+                bountyUtxo: reference("aa".repeat(32)), fundingUtxos: [reference("dd".repeat(32))],
+                collateralUtxos: [reference("ee".repeat(32))]))
+
+        assertEquals(STRANGER, builder.refund.refundAddress)
+        assertEquals(FUNDER_KEY_HASH, builder.refund.funderKeyHash, "the datum's key must sign, whatever address is named")
+        assertEquals(["dd".repeat(32)], builder.refund.fundingUtxos*.txHash)
+        assertEquals(["ee".repeat(32)], builder.refund.collateralUtxos*.txHash)
+    }
+
+    @Test
+    void aRefundAddressOnAnotherNetworkIsRefused() {
+        BountyService service = new FixedClockService(new RecordingBuilder(),
+                resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR))]))
+
+        assertThrows(IllegalArgumentException) {
+            service.prepareRefund(new RefundRequest(network: "mainnet", refundAddress: FUNDER,
+                    bountyUtxo: reference("aa".repeat(32)), fundingUtxos: [reference("dd".repeat(32))]))
+        }
+    }
+
+    @Test
+    void tooManyCoinsAreRefusedBeforeAnyIsLookedUp() {
+        StubResolver resolver = new StubResolver()
+        BountyService service = new FixedClockService(new RecordingBuilder(), resolver)
+
+        IllegalArgumentException funding = assertThrows(IllegalArgumentException) {
+            service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: FUNDER, bountyUtxo: reference("aa".repeat(32)),
+                    fundingUtxos: (1..6).collect { reference(Integer.toHexString(it).repeat(64)) }))
+        }
+        assertTrue(funding.message.contains("at most 5 funding"), funding.message)
+        IllegalArgumentException collateral = assertThrows(IllegalArgumentException) {
+            service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: FUNDER, bountyUtxo: reference("aa".repeat(32)),
+                    fundingUtxos: [reference("dd".repeat(32))],
+                    collateralUtxos: (1..4).collect { reference(Integer.toHexString(it).repeat(64)) }))
+        }
+        assertTrue(collateral.message.contains("at most 3 collateral"), collateral.message)
+    }
+
+    @Test
     void refundByAnyoneButTheFunderIsRefused() {
         BountyService service = new FixedClockService(new RecordingBuilder(),
                 resolverWith([("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR))]))

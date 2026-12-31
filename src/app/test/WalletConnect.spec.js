@@ -83,6 +83,7 @@ describe('WalletConnect', () => {
 
     expect(market.state.wallet.label).toBe('Lace')
     expect(market.state.wallet.address).toMatch(/^addr_test1/)
+    expect(market.state.wallet.addresses).toEqual([market.state.wallet.address])
     expect(wrapper.emitted('connected')[0][0].address).toBe(market.state.wallet.address)
     expect(wrapper.find('.connected').text()).toContain('Lace connected')
   })

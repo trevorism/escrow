@@ -1,9 +1,21 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { availableWallets, cip30AddressToBech32, paymentKeyHashOf } from '../src/wallets'
+import { availableWallets, cborUnsigned, cip30AddressToBech32, paymentKeyHashOf, utxoReferenceOf } from '../src/wallets'
 import { PAYEE, PAYEE_KEY_HASH } from './fixtures'
 
 const ENTERPRISE_TESTNET_HEX = '609493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e'
 const ENTERPRISE_MAINNET_HEX = '619493315cd92eb5d8c4304e67b7e16ae36d61d34502694657811a2c8e'
+const OTHER_ENTERPRISE_TESTNET_HEX = '6032c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dc'
+
+function unspentOutputHex(txHashByte, indexCbor) {
+  return '8282' + '5820' + txHashByte.repeat(32) + indexCbor + '82' + '581d' + ENTERPRISE_TESTNET_HEX + '1a01312d00'
+}
+
+async function connectedAdapter(overrides) {
+  window.cardano = { lace: fakeWallet('Lace', overrides) }
+  const adapter = availableWallets()[0]
+  await adapter.connect()
+  return adapter
+}
 
 function fakeWallet(name, overrides = {}) {
   return {
@@ -73,6 +85,67 @@ describe('availableWallets', () => {
     expect(session.address).toBe(null)
   })
 
+  it('collects every address the wallet will name, change address first, without repeats', async () => {
+    window.cardano = {
+      eternl: fakeWallet('Eternl', {
+        getChangeAddress: () => Promise.resolve(OTHER_ENTERPRISE_TESTNET_HEX),
+        getUsedAddresses: () => Promise.resolve([ENTERPRISE_TESTNET_HEX, OTHER_ENTERPRISE_TESTNET_HEX]),
+        getUnusedAddresses: () => Promise.resolve([OTHER_ENTERPRISE_TESTNET_HEX])
+      })
+    }
+
+    const session = await availableWallets()[0].connect()
+
+    expect(session.addresses).toEqual([
+      cip30AddressToBech32(OTHER_ENTERPRISE_TESTNET_HEX),
+      cip30AddressToBech32(ENTERPRISE_TESTNET_HEX)
+    ])
+  })
+
+  it('makes do with the change address when the wallet lists no others', async () => {
+    window.cardano = { lace: fakeWallet('Lace', { getUsedAddresses: () => Promise.reject(new Error('refused')) }) }
+
+    const session = await availableWallets()[0].connect()
+
+    expect(session.addresses).toEqual([cip30AddressToBech32(ENTERPRISE_TESTNET_HEX)])
+  })
+
+  it('asks for enough coins to cover a fee and collateral, and sends no more than the service takes', async () => {
+    let asked = null
+    const adapter = await connectedAdapter({
+      getUtxos: (amount) => {
+        asked = amount
+        return Promise.resolve(['01', '02', '03', '04', '05', '06'].map((index) => unspentOutputHex('dd', index)))
+      },
+      getCollateral: () => Promise.resolve([unspentOutputHex('ee', '00')])
+    })
+
+    const coins = await adapter.coins()
+
+    expect(asked).toBe(cborUnsigned(5_000_000))
+    expect(coins.funding).toHaveLength(5)
+    expect(coins.funding[0]).toEqual({ txHash: 'dd'.repeat(32), outputIndex: 1 })
+    expect(coins.collateral).toEqual([{ txHash: 'ee'.repeat(32), outputIndex: 0 }])
+  })
+
+  it('takes collateral through the older experimental call, or goes without', async () => {
+    const older = await connectedAdapter({
+      getUtxos: () => Promise.resolve([unspentOutputHex('dd', '01')]),
+      getCollateral: () => Promise.resolve([]),
+      experimental: { getCollateral: () => Promise.resolve([unspentOutputHex('ee', '02')]) }
+    })
+    expect((await older.coins()).collateral).toEqual([{ txHash: 'ee'.repeat(32), outputIndex: 2 }])
+
+    const without = await connectedAdapter({ getUtxos: () => Promise.resolve([unspentOutputHex('dd', '01')]) })
+    expect((await without.coins()).collateral).toEqual([])
+  })
+
+  it('finds no coins when the wallet cannot cover the fee', async () => {
+    const adapter = await connectedAdapter({ getUtxos: () => Promise.resolve(null) })
+
+    expect((await adapter.coins()).funding).toEqual([])
+  })
+
   it('asks for a partial signature, since the body also carries a script witness', async () => {
     let seenPartialFlag = null
     window.cardano = {
@@ -89,6 +162,28 @@ describe('availableWallets', () => {
     await adapter.sign('84a3')
 
     expect(seenPartialFlag).toBe(true)
+  })
+})
+
+describe('utxoReferenceOf', () => {
+  it('reads which transaction output a wallet coin is', () => {
+    expect(utxoReferenceOf(unspentOutputHex('dd', '01'))).toEqual({ txHash: 'dd'.repeat(32), outputIndex: 1 })
+  })
+
+  it('reads output indexes that take more than one byte', () => {
+    expect(utxoReferenceOf(unspentOutputHex('dd', '182a')).outputIndex).toBe(42)
+    expect(utxoReferenceOf(unspentOutputHex('dd', '190100')).outputIndex).toBe(256)
+  })
+
+  it('refuses something that is not a coin', () => {
+    expect(() => utxoReferenceOf('a100')).toThrow('cannot read')
+    expect(() => utxoReferenceOf('8282' + '5810' + 'dd'.repeat(16) + '00')).toThrow('cannot read')
+  })
+})
+
+describe('cborUnsigned', () => {
+  it('encodes an amount of lovelace the way cip-30 expects a value', () => {
+    expect(cborUnsigned(5_000_000)).toBe('1a004c4b40')
   })
 })
 

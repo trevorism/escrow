@@ -19,7 +19,10 @@ vi.mock('@trevorism/ui-auth', async () => {
 })
 
 const EXPIRED = bounty({ expired: true, deadline: Date.now() - 1000, lovelace: 25_000_000 })
-const adapter = { sign: vi.fn() }
+const FUNDING = [{ txHash: 'dd'.repeat(32), outputIndex: 1 }]
+const COLLATERAL = [{ txHash: 'ee'.repeat(32), outputIndex: 0 }]
+const CHANGE = 'addr_test1wq3y6ezg0gw5pfwpklx259xrgh35cjfy8r3lutuftyavurs2a0ygf'
+const adapter = { sign: vi.fn(), coins: vi.fn() }
 let market
 
 function mountPanel() {
@@ -35,6 +38,8 @@ beforeEach(() => {
   __auth.login.mockReset()
   prepareRefund.mockReset()
   signAndSubmit.mockReset()
+  adapter.coins.mockReset()
+  adapter.coins.mockResolvedValue({ funding: FUNDING, collateral: COLLATERAL })
   fetchOpenBounties.mockReset()
   fetchOpenBounties.mockResolvedValue([EXPIRED])
 })
@@ -84,11 +89,46 @@ describe('ReclaimPanel', () => {
     await wrapper.find('.go').trigger('click')
     await flushPromises()
 
-    expect(prepareRefund).toHaveBeenCalledWith({ network: 'preprod', funderAddress: PAYEE, bountyUtxo: EXPIRED.utxo })
+    expect(prepareRefund).toHaveBeenCalledWith({
+      network: 'preprod',
+      refundAddress: PAYEE,
+      bountyUtxo: EXPIRED.utxo,
+      fundingUtxos: FUNDING,
+      collateralUtxos: COLLATERAL
+    })
     expect(signAndSubmit).toHaveBeenCalledWith(adapter, 'preprod', '84a4')
     expect(wrapper.find('.done').text()).toContain('refund-tx')
     expect(market.spendingOn(EXPIRED)).toMatchObject({ kind: 'refund', transactionId: 'refund-tx' })
     market.stop()
+  })
+
+  it('recognizes the funder among all of a wallet\'s addresses, not just the one it hands out for change', async () => {
+    __auth.isAuthenticated.value = true
+    market.connected({ label: 'Eternl', address: CHANGE, addresses: [CHANGE, PAYEE], adapter })
+    prepareRefund.mockResolvedValue({ cborHex: '84a4' })
+    signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'refund-tx' })
+    const wrapper = mountPanel()
+
+    expect(wrapper.find('.not-funder').exists()).toBe(false)
+    await wrapper.find('.go').trigger('click')
+    await flushPromises()
+
+    expect(prepareRefund).toHaveBeenCalledWith(expect.objectContaining({ refundAddress: CHANGE, fundingUtxos: FUNDING }))
+    expect(wrapper.find('.done').text()).toContain('refund-tx')
+    market.stop()
+  })
+
+  it('says so when the wallet has nothing left to pay the fee with', async () => {
+    __auth.isAuthenticated.value = true
+    market.connected({ label: 'Lace', address: PAYEE, adapter })
+    adapter.coins.mockResolvedValue({ funding: [], collateral: [] })
+    const wrapper = mountPanel()
+
+    await wrapper.find('.go').trigger('click')
+    await flushPromises()
+
+    expect(prepareRefund).not.toHaveBeenCalled()
+    expect(wrapper.find('.problem').text()).toContain('no free coins to pay it')
   })
 
   it('shows why the network refused the refund', async () => {

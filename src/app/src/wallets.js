@@ -1,5 +1,13 @@
 import { bech32 } from 'bech32'
 
+export const MAX_FUNDING_COINS = 5
+export const MAX_COLLATERAL_COINS = 3
+const FEE_AND_COLLATERAL_LOVELACE = 5_000_000
+const CBOR_UNSIGNED = 0
+const CBOR_BYTES = 2
+const CBOR_ARRAY = 4
+const TRANSACTION_HASH_BYTES = 32
+
 function hexToBytes(hex) {
   const clean = hex.startsWith('0x') ? hex.slice(2) : hex
   const out = new Uint8Array(clean.length / 2)
@@ -22,6 +30,60 @@ export function cip30AddressToBech32(hex) {
   const bytes = hexToBytes(addressBytesHex(hex))
   const prefix = (bytes[0] & 0x0f) === 0x01 ? 'addr' : 'addr_test'
   return bech32.encode(prefix, bech32.toWords(bytes), 1000)
+}
+
+export function cborUnsigned(value) {
+  return '1a' + value.toString(16).padStart(8, '0')
+}
+
+function cborHead(bytes, at, expectedMajor) {
+  const initial = bytes[at]
+  const major = initial >> 5
+  const info = initial & 0x1f
+  if (major !== expectedMajor) {
+    throw new Error('The wallet described a coin in a shape this page cannot read')
+  }
+  if (info < 24) {
+    return { value: info, next: at + 1 }
+  }
+  const width = { 24: 1, 25: 2, 26: 4 }[info]
+  if (!width) {
+    throw new Error('The wallet described a coin in a shape this page cannot read')
+  }
+  let value = 0
+  for (let i = 1; i <= width; i++) value = value * 256 + bytes[at + i]
+  return { value, next: at + 1 + width }
+}
+
+export function utxoReferenceOf(unspentOutputHex) {
+  const bytes = hexToBytes(unspentOutputHex)
+  const pair = cborHead(bytes, 0, CBOR_ARRAY)
+  const input = cborHead(bytes, pair.next, CBOR_ARRAY)
+  const hash = cborHead(bytes, input.next, CBOR_BYTES)
+  if (hash.value !== TRANSACTION_HASH_BYTES) {
+    throw new Error('The wallet described a coin in a shape this page cannot read')
+  }
+  const index = cborHead(bytes, hash.next + TRANSACTION_HASH_BYTES, CBOR_UNSIGNED)
+  return { txHash: bytesToHex(bytes.slice(hash.next, hash.next + TRANSACTION_HASH_BYTES)), outputIndex: index.value }
+}
+
+async function quietly(ask) {
+  try {
+    return (await ask()) || null
+  } catch (e) {
+    return null
+  }
+}
+
+async function bech32Addresses(ask) {
+  const found = (await quietly(ask)) ?? []
+  return found.flatMap((hex) => {
+    try {
+      return [cip30AddressToBech32(addressBytesHex(hex))]
+    } catch (e) {
+      return []
+    }
+  })
 }
 
 export function paymentKeyHashOf(address) {
@@ -54,13 +116,20 @@ export function availableWallets() {
         async connect() {
           api = await wallet.enable()
           const networkId = await api.getNetworkId()
-          let address = null
-          try {
-            address = cip30AddressToBech32(addressBytesHex(await api.getChangeAddress()))
-          } catch (e) {
-            address = null
+          const [address = null] = await bech32Addresses(async () => [await api.getChangeAddress()])
+          const used = await bech32Addresses(() => api.getUsedAddresses())
+          const unused = await bech32Addresses(() => api.getUnusedAddresses())
+          const addresses = [...new Set([address, ...used, ...unused].filter(Boolean))]
+          return { address, addresses, mainnet: networkId === 1 }
+        },
+        async coins() {
+          const funding = (await api.getUtxos(cborUnsigned(FEE_AND_COLLATERAL_LOVELACE))) ?? []
+          const offered = (await quietly(() => api.getCollateral?.({ amount: cborUnsigned(FEE_AND_COLLATERAL_LOVELACE) }))) ?? []
+          const collateral = offered.length ? offered : ((await quietly(() => api.experimental?.getCollateral?.())) ?? [])
+          return {
+            funding: funding.slice(0, MAX_FUNDING_COINS).map(utxoReferenceOf),
+            collateral: collateral.slice(0, MAX_COLLATERAL_COINS).map(utxoReferenceOf)
           }
-          return { address, mainnet: networkId === 1 }
         },
         async sign(unsignedCbor) {
           return await api.signTx(unsignedCbor, true)

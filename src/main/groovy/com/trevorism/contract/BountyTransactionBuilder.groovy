@@ -1,6 +1,5 @@
 package com.trevorism.contract
 
-import com.bloxbean.cardano.client.address.Address
 import com.bloxbean.cardano.client.api.TransactionEvaluator
 import com.bloxbean.cardano.client.api.model.Amount
 import com.bloxbean.cardano.client.api.model.EvaluationResult
@@ -13,6 +12,8 @@ import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.quicktx.ScriptTx
 import com.bloxbean.cardano.client.quicktx.Tx
 import com.bloxbean.cardano.client.transaction.spec.Transaction
+import com.bloxbean.cardano.client.transaction.spec.TransactionInput
+import com.bloxbean.cardano.client.util.HexUtil
 import com.trevorism.model.FeeOwed
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
@@ -75,24 +76,37 @@ class BountyTransactionBuilder {
 
     String prepareRefund(String networkName, RefundContext context) {
         Network network = CardanoNetwork.resolve(networkName)
-        CardanoNetwork.requireAddressOn("funder", context.funderAddress, network)
+        CardanoNetwork.requireAddressOn("refund", context.refundAddress, network)
 
         ScriptTx scriptTx = new ScriptTx()
                 .collectFrom(context.bountyUtxo, BountyCodec.refundRedeemer())
-                .payToAddress(context.funderAddress, Amount.lovelace(lovelaceOf(context.bountyUtxo)))
+                .payToAddress(context.refundAddress, Amount.lovelace(lovelaceOf(context.bountyUtxo)))
                 .attachSpendingValidator(contract.script)
+        context.fundingUtxos.each { Utxo funding -> scriptTx.collectFrom(funding) }
 
-        Transaction unsigned = quickTxBuilder(network)
+        List<Utxo> collateral = context.collateralUtxos ?: collateralAmong(context.fundingUtxos)
+        QuickTxBuilder.TxContext building = quickTxBuilder(network)
                 .compose(scriptTx)
-                .feePayer(context.funderAddress)
-                .collateralPayer(context.funderAddress)
+                .feePayer(context.refundAddress)
+                .collateralPayer(context.refundAddress)
                 .validFrom(context.validFromSlot)
                 .validTo(context.validToSlot)
-                .withRequiredSigners(new Address(context.funderAddress))
+                .withRequiredSigners(HexUtil.decodeHexString(context.funderKeyHash))
                 .withTxEvaluator(evaluator(network))
-                .build()
-        requireValidatorAccepts(unsigned, network, [context.bountyUtxo])
+        if (collateral) {
+            building.withCollateralInputs(collateral.collect { Utxo utxo ->
+                new TransactionInput(utxo.txHash, utxo.outputIndex)
+            } as TransactionInput[])
+        }
+        Transaction unsigned = building.build()
+        requireValidatorAccepts(unsigned, network, [context.bountyUtxo] + context.fundingUtxos + collateral)
         return unsigned.serializeToHex()
+    }
+
+    static List<Utxo> collateralAmong(List<Utxo> candidates) {
+        Utxo largest = candidates.findAll { Utxo utxo -> utxo.amount.every { Amount amount -> amount.unit == "lovelace" } }
+                .max { Utxo utxo -> lovelaceOf(utxo) }
+        return largest ? [largest] : []
     }
 
     protected void requireValidatorAccepts(Transaction transaction, Network network, List<Utxo> resolved) {
