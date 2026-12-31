@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref, watch } from 'vue'
+import { useRouter } from 'vue-router'
 import { useMarket } from '../market'
 import { claimPaidByCheck } from '../pending'
 import {
@@ -8,6 +9,7 @@ import {
 import SolvePanel from '../components/SolvePanel.vue'
 import CheckNow from '../components/CheckNow.vue'
 import ReclaimPanel from '../components/ReclaimPanel.vue'
+import BadgeSnippet from '../components/BadgeSnippet.vue'
 
 const props = defineProps({
   txHash: { type: String, required: true },
@@ -15,6 +17,7 @@ const props = defineProps({
 })
 
 const market = useMarket()
+const router = useRouter()
 const state = market.state
 
 const bounty = computed(() => market.find(props.txHash, props.index))
@@ -23,6 +26,9 @@ const locking = computed(() => (bounty.value || closed.value ? null : market.pen
 const shown = computed(() => bounty.value ?? closed.value?.bounty ?? locking.value)
 const item = computed(() => shown.value?.workItem ?? null)
 const itemId = computed(() => workItemIdOf(bounty.value))
+const pageUrl = computed(() =>
+  new URL(router.resolve({ name: 'bounty', params: { txHash: props.txHash, index: props.index } }).href, window.location.href).href
+)
 const spending = computed(() => (bounty.value ? market.spendingOn(bounty.value) : null))
 const resolution = ref(null)
 const solved = computed(() => Boolean(resolution.value?.resolved))
@@ -167,6 +173,14 @@ function onChecked(outcome) {
           <dt class="text-slate-500">Oracle feed</dt>
           <dd class="break-all font-mono">{{ bounty.feedName }}</dd>
         </dl>
+      </details>
+
+      <details v-if="bounty && itemId" class="issue-badge mt-4 rounded-xl border border-slate-200 bg-white p-4 text-sm text-slate-600">
+        <summary class="cursor-pointer font-medium text-slate-800">Badge for the issue</summary>
+        <p class="mt-3">
+          Paste it into the issue to show the reward to whoever reads it. It reads from the chain, so it stays current.
+        </p>
+        <badge-snippet class="mt-3" :item-id="itemId" :network="state.network" :page-url="pageUrl" />
       </details>
     </template>
 

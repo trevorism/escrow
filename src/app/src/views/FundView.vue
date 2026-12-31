@@ -7,6 +7,7 @@ import {
   dateOf, describeWorkItem, explorerUrl, formatAda, itemLabel, prepareLock, reasonFor, settlementFeeOwed, signAndSubmit
 } from '../bounties'
 import WalletConnect from '../components/WalletConnect.vue'
+import BadgeSnippet from '../components/BadgeSnippet.vue'
 
 const DAY = 86_400_000
 const REWARDS = [25, 50, 100]
@@ -145,7 +146,10 @@ async function lock() {
     if (!result.accepted) {
       throw new Error(result.message || 'The network refused the transaction')
     }
-    locked.value = { transactionId: result.transactionId, item: funded }
+    locked.value = { transactionId: result.transactionId, item: funded, itemId: funded.id ?? null }
+    if (!funded.id) {
+      learnItemId(funded.ref)
+    }
     market.locked({
       transactionId: result.transactionId,
       lovelace: rewardLovelace.value,
@@ -159,6 +163,17 @@ async function lock() {
     error.value = reasonFor(e)
   } finally {
     busy.value = false
+  }
+}
+
+async function learnItemId(ref) {
+  try {
+    const registered = await describeWorkItem(ref)
+    if (locked.value && registered?.id) {
+      locked.value.itemId = registered.id
+    }
+  } catch (e) {
+    locked.value.itemId = null
   }
 }
 
@@ -194,6 +209,13 @@ async function copyShareLink() {
         <a :href="explorerUrl(state.network, locked.transactionId)" target="_blank" rel="noreferrer"
            class="text-blue-700 hover:underline">See the transaction ↗</a>
       </p>
+      <div v-if="locked.itemId" class="badge mt-6 border-t border-emerald-200 pt-4">
+        <p class="text-slate-700">
+          Paste this badge into the issue, so whoever reads it sees the reward. It reads from the chain, so it changes by
+          itself once the bounty is paid or expires.
+        </p>
+        <badge-snippet class="mt-3" :item-id="locked.itemId" :network="state.network" :page-url="shareLink" />
+      </div>
     </section>
 
     <div v-else class="mt-8 space-y-6">

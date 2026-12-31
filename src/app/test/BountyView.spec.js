@@ -216,6 +216,22 @@ describe('BountyView', () => {
     expect(wrapper.find('.chain').text()).toContain(OPEN.funderKeyHash)
   })
 
+  it('offers a badge to paste on the issue, linking back to this page', async () => {
+    const wrapper = await showBounty()
+
+    const markdown = wrapper.find('.issue-badge .markdown').text()
+    expect(markdown).toContain(`/api/work/item/${ITEM_ID}/badge.svg?network=preprod`)
+    expect(markdown).toContain('/bounty/aa11/0)')
+  })
+
+  it('offers no badge for a bounty on a data feed', async () => {
+    market.state.bounties = [bounty({ feedName: 'btc-usd', required: 'above 100000', workItem: null })]
+
+    const wrapper = await showBounty()
+
+    expect(wrapper.find('.issue-badge').exists()).toBe(false)
+  })
+
   it('follows the payout a check set off', async () => {
     const wrapper = await showBounty()
     fetchWorkResolution.mockResolvedValue(MERGED)

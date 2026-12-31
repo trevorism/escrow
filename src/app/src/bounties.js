@@ -168,3 +168,11 @@ export function explorerUrl(network, transactionId) {
 export function explorerAddressUrl(network, address) {
   return `https://${explorerHost(network)}/address/${address}`
 }
+
+export function badgeUrl(origin, itemId, network) {
+  return `${origin}/api/work/item/${itemId}/badge.svg?network=${encodeURIComponent(network)}`
+}
+
+export function badgeMarkdown(origin, itemId, network, pageUrl) {
+  return `[![Cardano bounty](${badgeUrl(origin, itemId, network)})](${pageUrl})`
+}

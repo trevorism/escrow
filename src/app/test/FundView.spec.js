@@ -352,6 +352,37 @@ describe('FundView', () => {
       expect(wrapper.find('.copy-link').text()).toBe('Copied')
     })
 
+    it('offers a badge for the issue that links back to the bounty', async () => {
+      const { wrapper } = await readyToLock()
+      await wrapper.find('.go').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('.badge .markdown').text()).toBe(
+        `[![Cardano bounty](${window.location.origin}/api/work/item/${ITEM.id}/badge.svg?network=preprod)](${window.location.origin}/bounty/lock-tx)`
+      )
+    })
+
+    it('learns the item id once locking has put the issue on the docket', async () => {
+      describeWorkItem.mockResolvedValueOnce(workItem({ id: null, feedName: null }))
+      const { wrapper } = await readyToLock()
+      await wrapper.find('.go').trigger('click')
+      await flushPromises()
+
+      expect(describeWorkItem).toHaveBeenCalledTimes(2)
+      expect(wrapper.find('.badge .markdown').text()).toContain(`/api/work/item/${ITEM.id}/badge.svg`)
+    })
+
+    it('leaves the badge out when docket cannot name the item', async () => {
+      describeWorkItem.mockResolvedValueOnce(workItem({ id: null, feedName: null }))
+      describeWorkItem.mockRejectedValueOnce(new Error('docket is down'))
+      const { wrapper } = await readyToLock()
+      await wrapper.find('.go').trigger('click')
+      await flushPromises()
+
+      expect(wrapper.find('.locked').exists()).toBe(true)
+      expect(wrapper.find('.badge').exists()).toBe(false)
+    })
+
     it('locks until the date the funder picked', async () => {
       const { wrapper } = await readyToLock()
       await choose(wrapper, 'deadline', 'Pick a date')
