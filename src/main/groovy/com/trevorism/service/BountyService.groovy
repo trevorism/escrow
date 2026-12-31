@@ -63,14 +63,18 @@ class BountyService {
     }
 
     List<OpenBounty> listOpen(String networkName) {
+        List<OpenBounty> open = lockedAt(networkName)
+        open.each { OpenBounty bounty -> bounty.workItem = workItemBehind(bounty) }
+        return open
+    }
+
+    List<OpenBounty> lockedAt(String networkName) {
         Network network = CardanoNetwork.resolve(networkName)
         long asOf = now()
-        List<OpenBounty> open = resolver.outputsAt(network, contract.scriptAddress(network))
+        return resolver.outputsAt(network, contract.scriptAddress(network))
                 .collect { Utxo locked -> bountyIn(locked, asOf) }
                 .findAll()
                 .sort { OpenBounty bounty -> bounty.deadline }
-        open.each { OpenBounty bounty -> bounty.workItem = workItemBehind(bounty) }
-        return open
     }
 
     private WorkItem workItemBehind(OpenBounty bounty) {

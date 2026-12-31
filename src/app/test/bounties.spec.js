@@ -1,10 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import axios from 'axios'
-import {
-  fetchScript, prepareLock, prepareRefund, signAndSubmit, reasonFor, networkFor, explorerUrl, explorerAddressUrl,
-  settlementFeeOwed, describeWorkItem, checkWorkItem, workItemIdOf, itemLabel, contributionLabel, payoutLine,
-  pullRequestLines, payoutAddressProblem, timeLeft, formatAda, shortAddress, bountyRoute
-} from '../src/bounties'
+import { badgeMarkdown, badgeUrl, bountyRoute, checkWorkItem, contributionLabel, describeWorkItem, explorerAddressUrl, explorerUrl, fetchScript, formatAda, itemLabel, networkFor, payoutAddressProblem, payoutLine, prepareLock, prepareRefund, pullRequestLines, reasonFor, settlementFeeOwed, shortAddress, signAndSubmit, timeLeft, workItemIdOf } from '../src/bounties'
 import { PAYEE } from './fixtures'
 
 vi.mock('axios', () => ({
@@ -185,5 +181,14 @@ describe('networks and explorers', () => {
     expect(explorerUrl('preprod', 'abc')).toBe('https://preprod.cardanoscan.io/transaction/abc')
     expect(explorerUrl('mainnet', 'abc')).toBe('https://cardanoscan.io/transaction/abc')
     expect(explorerAddressUrl('preprod', 'addr_test1x')).toBe('https://preprod.cardanoscan.io/address/addr_test1x')
+  })
+})
+
+describe('badgeMarkdown', () => {
+  it('links a badge for the item back to the bounty page', () => {
+    expect(badgeUrl('https://escrow.example', '42', 'preprod')).toBe('https://escrow.example/api/work/item/42/badge.svg?network=preprod')
+    expect(badgeMarkdown('https://escrow.example', '42', 'preprod', 'https://escrow.example/#/bounty/aa/0')).toBe(
+      '[![Cardano bounty](https://escrow.example/api/work/item/42/badge.svg?network=preprod)](https://escrow.example/#/bounty/aa/0)'
+    )
   })
 })

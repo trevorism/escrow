@@ -22,6 +22,11 @@ on demand; they need neither. A funder takes an expired bounty back from the sam
 A link to `#/fund?issue=<GitHub issue URL>&ada=<reward>&within=week|fortnight|month|quarter` opens the form
 filled in.
 
+Once a bounty is locked, the fund page and the bounty's page offer Markdown for a badge the funder can paste
+into the issue. `GET /api/work/item/<id>/badge.svg?network=preprod` reads the chain and shows the ADA still
+claimable on the item, or that its bounties expired or closed. It is served `no-cache`, so GitHub's image proxy
+picks up changes, and one chain read serves every badge for a minute.
+
 Bounties on a test suite are retired: `POST /api/bounty/lock` refuses a request that names no `workItem`.
 Any already on chain still settle, and suite attestations stay as evidence for gates.
 

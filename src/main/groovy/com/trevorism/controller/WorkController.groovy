@@ -1,8 +1,11 @@
 package com.trevorism.controller
 
 import com.trevorism.model.WorkItem
+import com.trevorism.service.BountyBadges
 import com.trevorism.service.DocketClient
 import com.trevorism.service.WorkCheck
+import io.micronaut.http.HttpHeaders
+import io.micronaut.http.HttpResponse
 import io.micronaut.http.MediaType
 import io.micronaut.http.annotation.Controller
 import io.micronaut.http.annotation.Get
@@ -14,12 +17,17 @@ import io.swagger.v3.oas.annotations.tags.Tag
 @Controller("/api/work")
 class WorkController {
 
+    static final String SVG = "image/svg+xml"
+    static final String ALWAYS_REVALIDATE = "no-cache, max-age=0"
+
     private final DocketClient docket
     private final WorkCheck checks
+    private final BountyBadges badges
 
-    WorkController(DocketClient docket, WorkCheck checks) {
+    WorkController(DocketClient docket, WorkCheck checks, BountyBadges badges) {
         this.docket = docket
         this.checks = checks
+        this.badges = badges
     }
 
     @Tag(name = "Work Operations")
@@ -41,6 +49,15 @@ class WorkController {
     @Get(value = "/item/{id}/resolution", produces = MediaType.APPLICATION_JSON)
     Map<String, Object> resolution(String id) {
         return docket.resolution(id)
+    }
+
+    @Tag(name = "Work Operations")
+    @Operation(summary = "A badge a funder can paste on the issue, showing the ADA still claimable on the item, or that its "
+            + "bounties expired or closed")
+    @Get(value = "/item/{id}/badge.svg", produces = SVG)
+    HttpResponse<String> badge(String id, @QueryValue(defaultValue = "preprod") String network) {
+        return HttpResponse.ok(badges.badgeFor(id, network)).contentType(SVG)
+                .header(HttpHeaders.CACHE_CONTROL, ALWAYS_REVALIDATE)
     }
 
     @Tag(name = "Work Operations")
