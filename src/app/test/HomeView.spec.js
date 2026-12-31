@@ -114,6 +114,16 @@ describe('HomeView', () => {
     expect(wrapper.text()).not.toContain('Is this real money?')
   })
 
+  it('explains the one reminder a solver gets when they forget the payout line', async () => {
+    const { wrapper } = await mountHome()
+
+    const reminder = wrapper.find('.reminder')
+    expect(reminder.find('summary').text()).toBe('What if the solver forgets the payout line?')
+    expect(reminder.find('a').attributes('href')).toBe('https://github.com/trevorism-bounties')
+    expect(reminder.text()).toContain('posts one comment on the merged pull request')
+    expect(reminder.text()).toContain('never in a project that refuses bounties')
+  })
+
   it('tells maintainers how to refuse bounties', async () => {
     const { wrapper } = await mountHome()
 
