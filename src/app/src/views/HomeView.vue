@@ -5,6 +5,7 @@ import { formatAda } from '../bounties'
 import BountyList from '../components/BountyList.vue'
 
 const FAUCET = 'https://docs.cardano.org/cardano-testnets/tools/faucet'
+const REMINDER_ACCOUNT = 'https://github.com/trevorism-bounties'
 
 const market = useMarket()
 const state = market.state
@@ -175,6 +176,16 @@ const feeRule = computed(() => {
           <p class="mt-2 text-slate-600">
             The one whose merge closes the issue is paid. Its author names their address in its description or in a
             comment, and if they write more than one payout line, the newest comment counts.
+          </p>
+        </details>
+        <details class="reminder group p-4">
+          <summary class="cursor-pointer font-medium text-slate-900">What if the solver forgets the payout line?</summary>
+          <p class="mt-2 text-slate-600">
+            The GitHub account
+            <a :href="REMINDER_ACCOUNT" target="_blank" rel="noreferrer" class="text-blue-700 hover:underline">trevorism-bounties</a>
+            posts one comment on the merged pull request, naming each bounty waiting on it and the line to add. It
+            comments only where a bounty is waiting, never twice, and never in a project that refuses bounties. The
+            bounty pays as soon as the author posts a valid line before its deadline.
           </p>
         </details>
         <details v-if="testnet" class="group p-4">
