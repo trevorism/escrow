@@ -2,7 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createMarket } from '../src/market'
 import { fetchFeeds, fetchOpenBounties, fetchScript } from '../src/bounties'
 import { POLL_MILLIS } from '../src/pending'
-import { bounty } from './fixtures'
+import { LOCK_TX, bounty } from './fixtures'
 
 vi.mock('../src/bounties', async (importOriginal) => {
   const actual = await importOriginal()
@@ -51,10 +51,10 @@ describe('the market', () => {
   it('finds a bounty by the output that holds it, or by its transaction alone', async () => {
     await market.load()
 
-    expect(market.find('aa11', '0')).toEqual(OPEN)
-    expect(market.find('aa11', '')).toEqual(OPEN)
-    expect(market.find('aa11')).toEqual(OPEN)
-    expect(market.find('aa11', '1')).toBe(null)
+    expect(market.find(LOCK_TX, '0')).toEqual(OPEN)
+    expect(market.find(LOCK_TX, '')).toEqual(OPEN)
+    expect(market.find(LOCK_TX)).toEqual(OPEN)
+    expect(market.find(LOCK_TX, '1')).toBe(null)
     expect(market.find('bb22', '0')).toBe(null)
   })
 
@@ -85,7 +85,7 @@ describe('the market', () => {
     await vi.advanceTimersByTimeAsync(POLL_MILLIS)
 
     expect(market.spendingOn(OPEN)).toBe(null)
-    expect(market.closedEntry('aa11', '0')).toMatchObject({ kind: 'paid', transactionId: 'claim-tx' })
+    expect(market.closedEntry(LOCK_TX, '0')).toMatchObject({ kind: 'paid', transactionId: 'claim-tx' })
   })
 
   it('reads the contract and the oracle terms once, however often it is asked', async () => {

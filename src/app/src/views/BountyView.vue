@@ -16,10 +16,14 @@ const props = defineProps({
   index: { type: String, default: '' }
 })
 
+const TRANSACTION_ID = /^[0-9a-f]{64}$/i
+const OUTPUT_INDEX = /^\d*$/
+
 const market = useMarket()
 const router = useRouter()
 const state = market.state
 
+const incomplete = computed(() => !TRANSACTION_ID.test(props.txHash) || !OUTPUT_INDEX.test(props.index))
 const bounty = computed(() => market.find(props.txHash, props.index))
 const closed = computed(() => (bounty.value ? null : market.closedEntry(props.txHash, props.index)))
 const locking = computed(() => (bounty.value || closed.value ? null : market.pendingLock(props.txHash)))
@@ -94,7 +98,18 @@ function onChecked(outcome) {
   <div class="mx-auto max-w-3xl px-4 py-8 sm:px-6">
     <router-link :to="{ name: 'bounties' }" class="text-sm text-blue-700 hover:underline">← All bounties</router-link>
 
-    <p v-if="!state.loaded && !shown" class="reading mt-8 text-slate-500">Reading the chain…</p>
+    <section v-if="incomplete" class="incomplete mt-8 rounded-xl border border-slate-200 bg-white p-6">
+      <h1 class="text-xl font-semibold text-slate-900">This link looks incomplete</h1>
+      <p class="mt-2 text-slate-600">
+        A bounty link ends in the 64-character id of the transaction that locked it, and this one doesn't. Long links
+        are often cut off when they're copied: copy the whole link again, or find the bounty in the list.
+      </p>
+      <p class="mt-4">
+        <router-link :to="{ name: 'bounties' }" class="text-blue-700 hover:underline">Browse open bounties</router-link>
+      </p>
+    </section>
+
+    <p v-else-if="!state.loaded && !shown" class="reading mt-8 text-slate-500">Reading the chain…</p>
 
     <template v-else-if="shown">
       <header class="mt-4">

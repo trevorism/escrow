@@ -3,7 +3,7 @@ import { flushPromises } from '@vue/test-utils'
 import BountyView from '../src/views/BountyView.vue'
 import { createMarket } from '../src/market'
 import { fetchOpenBounties, fetchWorkResolution } from '../src/bounties'
-import { DAY, ITEM_ID, bounty, mountWith, workItem } from './support'
+import { DAY, ITEM_ID, LOCK_TX, bounty, mountWith, workItem } from './support'
 
 vi.mock('../src/bounties', async (importOriginal) => {
   const actual = await importOriginal()
@@ -11,6 +11,8 @@ vi.mock('../src/bounties', async (importOriginal) => {
 })
 
 const NOW = Date.UTC(2026, 11, 30, 12)
+const LOCKING_TX = 'cc33'.padEnd(64, '0')
+const SPENT_TX = 'ff99'.padEnd(64, '0')
 const OPEN = bounty({ deadline: NOW + 12 * DAY, openedAt: NOW - DAY })
 const MERGED = {
   resolved: true,
@@ -28,7 +30,7 @@ const ReclaimPanel = { name: 'ReclaimPanel', props: ['bounty', 'network'], templ
 
 let market
 
-async function showBounty(txHash = 'aa11', index = '0') {
+async function showBounty(txHash = LOCK_TX, index = '0') {
   const { wrapper } = await mountWith(BountyView, {
     market,
     path: `/bounty/${txHash}/${index}`,
@@ -82,7 +84,7 @@ describe('BountyView', () => {
   })
 
   it('finds the bounty from its transaction alone', async () => {
-    const wrapper = await showBounty('aa11', '')
+    const wrapper = await showBounty(LOCK_TX, '')
 
     expect(wrapper.find('.reward').text()).toBe('50 ADA')
   })
@@ -167,24 +169,56 @@ describe('BountyView', () => {
   it('waits for a lock that has not reached the chain yet', async () => {
     market.state.bounties = []
     market.state.pending = [
-      { kind: 'lock', transactionId: 'lock-tx', lovelace: 25_000_000, feedName: OPEN.feedName, workItem: workItem(), submittedAt: NOW }
+      { kind: 'lock', transactionId: LOCKING_TX, lovelace: 25_000_000, feedName: OPEN.feedName, workItem: workItem(), submittedAt: NOW }
     ]
 
-    const wrapper = await showBounty('lock-tx', '')
+    const wrapper = await showBounty(LOCKING_TX, '')
 
     expect(wrapper.find('.status').text()).toBe('Locking')
     expect(wrapper.find('.reward').text()).toBe('25 ADA')
     expect(wrapper.find('.title').text()).toBe('Retry a refused claim')
-    expect(wrapper.find('.locking a').attributes('href')).toContain('lock-tx')
+    expect(wrapper.find('.locking a').attributes('href')).toContain(LOCKING_TX)
     expect(steps(wrapper)[0]).toMatch(/^○ Funded/)
     expect(fetchWorkResolution).not.toHaveBeenCalled()
   })
 
   it('says so when nothing is locked at that output', async () => {
-    const wrapper = await showBounty('ff99', '1')
+    const wrapper = await showBounty(SPENT_TX, '1')
 
     expect(wrapper.find('.missing h1').text()).toBe('This bounty is not open')
-    expect(wrapper.find('.missing a').attributes('href')).toContain('ff99')
+    expect(wrapper.find('.missing a').attributes('href')).toContain(SPENT_TX)
+  })
+
+  it('says the link looks incomplete when its transaction id was cut off', async () => {
+    const wrapper = await showBounty(LOCK_TX.slice(0, 40), '')
+
+    expect(wrapper.find('.incomplete h1').text()).toBe('This link looks incomplete')
+    expect(wrapper.find('.incomplete').text()).toContain('copy the whole link again')
+    expect(wrapper.find('.incomplete a').attributes('href')).toBe('/bounties')
+    expect(wrapper.find('.missing').exists()).toBe(false)
+    expect(wrapper.find('.reward').exists()).toBe(false)
+  })
+
+  it('calls a link incomplete when stray characters ride along with the id', async () => {
+    const wrapper = await showBounty(`${LOCK_TX})`, '')
+
+    expect(wrapper.find('.incomplete').exists()).toBe(true)
+  })
+
+  it('calls a link incomplete when its output index is not a number', async () => {
+    const wrapper = await showBounty(LOCK_TX, '0)')
+
+    expect(wrapper.find('.incomplete').exists()).toBe(true)
+  })
+
+  it('knows a link is incomplete without reading the chain', async () => {
+    market.state.loaded = false
+    market.state.bounties = []
+
+    const wrapper = await showBounty(LOCK_TX.slice(0, 40), '')
+
+    expect(wrapper.find('.incomplete').exists()).toBe(true)
+    expect(wrapper.find('.reading').exists()).toBe(false)
   })
 
   it('reads the chain before calling a bounty missing', async () => {
@@ -212,7 +246,7 @@ describe('BountyView', () => {
   it('shows where the reward sits on chain', async () => {
     const wrapper = await showBounty()
 
-    expect(wrapper.find('.chain').text()).toContain('aa11#0')
+    expect(wrapper.find('.chain').text()).toContain(`${LOCK_TX}#0`)
     expect(wrapper.find('.chain').text()).toContain(OPEN.funderKeyHash)
   })
 
@@ -221,7 +255,7 @@ describe('BountyView', () => {
 
     const markdown = wrapper.find('.issue-badge .markdown').text()
     expect(markdown).toContain(`/api/work/item/${ITEM_ID}/badge.svg?network=preprod`)
-    expect(markdown).toContain('/bounty/aa11/0)')
+    expect(markdown).toContain(`/bounty/${LOCK_TX}/0)`)
   })
 
   it('offers no badge for a bounty on a data feed', async () => {

@@ -3,6 +3,7 @@ export const PAYEE =
 export const PAYEE_KEY_HASH = '1752bc1f33e07550b9a92ca694669b28046ec0acc62d4ea75fff2bf0'
 export const ITEM_ID = '917267905328938830'
 export const DAY = 86_400_000
+export const LOCK_TX = 'aa11'.padEnd(64, '0')
 
 export function workItem(overrides = {}) {
   return {
@@ -22,7 +23,7 @@ export function workItem(overrides = {}) {
 
 export function bounty(overrides = {}) {
   return {
-    utxo: { txHash: 'aa11', outputIndex: 0 },
+    utxo: { txHash: LOCK_TX, outputIndex: 0 },
     lovelace: 50_000_000,
     funderKeyHash: PAYEE_KEY_HASH,
     feedPolicyId: '1dc1',
