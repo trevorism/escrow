@@ -91,7 +91,13 @@ class UtxoResolverTest {
         Set<String> live = [] as Set
         Map<String, Utxo> onChain = [:]
         List<String> lookedUp = []
+        List<String> notes = []
         boolean checked = false
+
+        @Override
+        protected void note(String message) {
+            notes << message
+        }
 
         @Override
         protected Set<String> liveReferences(Network network, List<UtxoReference> references) {
@@ -140,12 +146,25 @@ class UtxoResolverTest {
     }
 
     @Test
+    void whatTheWalletOfferedAndWhatWasKeptIsReported() {
+        LiveResolver resolver = new LiveResolver(live: ["bb".repeat(32) + "#0"] as Set,
+                onChain: [("bb".repeat(32)): ada("bb", 7_000_000L)])
+
+        resolver.unspentAmong(PREPROD, "collateral", [offered("aa"), offered("bb"), offered("cc", 2)])
+
+        String expected = "Of the 3 collateral coins the wallet offered, kept [${"bb".repeat(32)}#0] and left out " +
+                "[${"aa".repeat(32)}#0, ${"cc".repeat(32)}#2] as spent or unknown"
+        assertEquals([expected], resolver.notes)
+    }
+
+    @Test
     void noCoinsOfferedAsksTheIndexerNothing() {
         LiveResolver resolver = new LiveResolver()
 
         assertEquals([], resolver.unspentAmong(PREPROD, "funding", null))
         assertEquals([], resolver.unspentAmong(PREPROD, "funding", []))
         assertTrue(!resolver.checked)
+        assertEquals([], resolver.notes)
     }
 
     @Test

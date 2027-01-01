@@ -10,6 +10,8 @@ import com.trevorism.contract.CardanoNetwork
 import com.trevorism.model.UtxoReference
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 import rest.koios.client.backend.api.base.Result as KoiosResult
 import rest.koios.client.backend.api.base.common.UTxO
 import rest.koios.client.backend.factory.BackendService as KoiosClient
@@ -17,6 +19,8 @@ import rest.koios.client.backend.factory.BackendService as KoiosClient
 @Singleton
 @TypeChecked
 class UtxoResolver {
+
+    private static final Logger log = LoggerFactory.getLogger(UtxoResolver)
 
     static final String LOVELACE = "lovelace"
     static final BigInteger FUNDING_TARGET_LOVELACE = BigInteger.valueOf(10_000_000L)
@@ -51,7 +55,20 @@ class UtxoResolver {
             return []
         }
         Set<String> live = liveReferences(network, references)
-        return resolveAll(network, role, references.findAll { UtxoReference reference -> live.contains(reference.describe()) })
+        List<UtxoReference> kept = references.findAll { UtxoReference reference -> live.contains(reference.describe()) }
+        note(offeredCoinsReport(role, references, kept))
+        return resolveAll(network, role, kept)
+    }
+
+    static String offeredCoinsReport(String role, List<UtxoReference> offered, List<UtxoReference> kept) {
+        List<String> keptReferences = kept.collect { UtxoReference reference -> reference.describe() }
+        List<String> leftOut = offered.collect { UtxoReference reference -> reference.describe() } - keptReferences
+        return "Of the ${offered.size()} ${role} coins the wallet offered, kept ${keptReferences} and left out " +
+                "${leftOut} as spent or unknown"
+    }
+
+    protected void note(String message) {
+        log.info(message)
     }
 
     protected Set<String> liveReferences(Network network, List<UtxoReference> references) {
