@@ -10,6 +10,9 @@ import com.trevorism.contract.CardanoNetwork
 import com.trevorism.model.UtxoReference
 import groovy.transform.TypeChecked
 import jakarta.inject.Singleton
+import rest.koios.client.backend.api.base.Result as KoiosResult
+import rest.koios.client.backend.api.base.common.UTxO
+import rest.koios.client.backend.factory.BackendService as KoiosClient
 
 @Singleton
 @TypeChecked
@@ -41,6 +44,38 @@ class UtxoResolver {
 
     List<Utxo> resolveAll(Network network, String role, List<UtxoReference> references) {
         return (references ?: []).collect { UtxoReference reference -> resolve(network, role, reference) }
+    }
+
+    List<Utxo> unspentAmong(Network network, String role, List<UtxoReference> references) {
+        if (!references) {
+            return []
+        }
+        Set<String> live = liveReferences(network, references)
+        return resolveAll(network, role, references.findAll { UtxoReference reference -> live.contains(reference.describe()) })
+    }
+
+    protected Set<String> liveReferences(Network network, List<UtxoReference> references) {
+        KoiosResult<List<UTxO>> result
+        try {
+            result = koiosClient(network).transactionsService
+                    .getUTxOInfo(references.collect { UtxoReference reference -> reference.describe() }, false)
+        } catch (Exception e) {
+            throw new IllegalStateException("Could not check whether the offered coins are still unspent: ${e.message}", e)
+        }
+        return liveIn(result)
+    }
+
+    static Set<String> liveIn(KoiosResult<List<UTxO>> result) {
+        boolean noneKnown = result.code == KOIOS_EMPTY_LIST_CODE && result.response == KOIOS_EMPTY_LIST_RESPONSE
+        if (!result.isSuccessful() && !noneKnown) {
+            throw new IllegalStateException("Could not check whether the offered coins are still unspent: ${result.response}")
+        }
+        return (result.value ?: []).findAll { UTxO utxo -> utxo.isSpent == Boolean.FALSE }
+                .collect { UTxO utxo -> "${utxo.txHash}#${utxo.txIndex}".toString() } as Set<String>
+    }
+
+    protected KoiosClient koiosClient(Network network) {
+        return CardanoNetwork.koiosClient(network)
     }
 
     List<Utxo> selectFunding(Network network, String address, BigInteger target = FUNDING_TARGET_LOVELACE) {

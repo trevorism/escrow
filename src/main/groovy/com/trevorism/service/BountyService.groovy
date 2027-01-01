@@ -122,7 +122,7 @@ class BountyService {
             throw new IllegalArgumentException(NAME_A_WORK_ITEM)
         }
         requireAtMost(MAX_WALLET_COINS, "lock", "funding", request.fundingUtxos)
-        List<Utxo> funding = resolver.resolveAll(network, "funding", request.fundingUtxos)
+        List<Utxo> funding = resolver.unspentAmong(network, "funding", request.fundingUtxos)
         WorkItem item = fundable(request.workItem)
         String feedPolicyId = oracleFeedPolicyFor(request.network, item)
         long openedAt = now()
@@ -184,9 +184,11 @@ class BountyService {
         CardanoNetwork.requireAddressOn("refund", refundAddress, network)
         requireAtMost(MAX_WALLET_COINS, "refund", "funding", request.fundingUtxos)
         requireAtMost(MAX_COLLATERAL_INPUTS, "refund", "collateral", request.collateralUtxos)
+        List<Utxo> funding = resolver.unspentAmong(network, "funding", request.fundingUtxos)
+        List<Utxo> collateral = resolver.unspentAmong(network, "collateral", request.collateralUtxos)
         Utxo bountyUtxo = resolver.resolve(network, "bounty", request.bountyUtxo)
         BountyDatum datum = BountyCodec.fromUtxo(bountyUtxo)
-        if (!request.fundingUtxos) {
+        if (!funding) {
             requireFunder(datum, refundAddress)
         }
         ValidityWindow window = ValidityWindow.forRefund(network, now(), datum.deadline)
@@ -195,8 +197,8 @@ class BountyService {
                 bountyUtxo: bountyUtxo,
                 funderKeyHash: datum.funderKeyHash,
                 refundAddress: refundAddress,
-                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
-                collateralUtxos: resolver.resolveAll(network, "collateral", request.collateralUtxos),
+                fundingUtxos: funding,
+                collateralUtxos: collateral,
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
         return unsigned(builder.prepareRefund(request.network, context), request.network)

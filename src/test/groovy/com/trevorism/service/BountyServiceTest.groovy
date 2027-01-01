@@ -125,6 +125,17 @@ class BountyServiceTest {
         Map<String, Utxo> known = [:]
         List<Utxo> selectable = []
         List<Utxo> atAddress = []
+        Set<String> spent = [] as Set
+        RuntimeException liveCheckFailure
+
+        @Override
+        protected Set<String> liveReferences(Network network, List<UtxoReference> references) {
+            if (liveCheckFailure) {
+                throw liveCheckFailure
+            }
+            return references.findAll { UtxoReference reference -> known.containsKey(reference.txHash) && !spent.contains(reference.txHash) }
+                    .collect { UtxoReference reference -> reference.describe() } as Set
+        }
 
         @Override
         List<Utxo> outputsAt(Network network, String address) {
@@ -420,6 +431,55 @@ class BountyServiceTest {
                     collateralUtxos: (1..4).collect { reference(Integer.toHexString(it).repeat(64)) }))
         }
         assertTrue(collateral.message.contains("at most 3 collateral"), collateral.message)
+    }
+
+    @Test
+    void aRefundLeavesOutCoinsTheWalletOfferedThatAreAlreadySpent() {
+        RecordingBuilder builder = new RecordingBuilder()
+        StubResolver resolver = resolverWith([
+                ("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR)),
+                ("dd".repeat(32)): plainUtxo("dd".repeat(32)),
+                ("ee".repeat(32)): plainUtxo("ee".repeat(32)),
+                ("ff".repeat(32)): plainUtxo("ff".repeat(32))])
+        resolver.spent = ["dd".repeat(32), "ff".repeat(32)] as Set
+        BountyService service = new FixedClockService(builder, resolver)
+
+        service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: STRANGER, bountyUtxo: reference("aa".repeat(32)),
+                fundingUtxos: [reference("dd".repeat(32)), reference("ee".repeat(32))], collateralUtxos: [reference("ff".repeat(32))]))
+
+        assertEquals(["ee".repeat(32)], builder.refund.fundingUtxos*.txHash)
+        assertEquals([], builder.refund.collateralUtxos)
+    }
+
+    @Test
+    void whenEveryOfferedCoinIsSpentTheRefundDrawsOnTheFundersOwnAddress() {
+        RecordingBuilder builder = new RecordingBuilder()
+        StubResolver resolver = resolverWith([
+                ("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR)),
+                ("dd".repeat(32)): plainUtxo("dd".repeat(32))])
+        resolver.spent = ["dd".repeat(32)] as Set
+        BountyService service = new FixedClockService(builder, resolver)
+
+        service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: FUNDER, bountyUtxo: reference("aa".repeat(32)),
+                fundingUtxos: [reference("dd".repeat(32))]))
+
+        assertEquals(FUNDER, builder.refund.refundAddress)
+        assertEquals([], builder.refund.fundingUtxos)
+    }
+
+    @Test
+    void whenEveryOfferedCoinIsSpentOnlyTheFundersOwnAddressCanReclaim() {
+        StubResolver resolver = resolverWith([
+                ("aa".repeat(32)): bountyUtxo(datum(NOW - HOUR, HOUR)),
+                ("dd".repeat(32)): plainUtxo("dd".repeat(32))])
+        resolver.spent = ["dd".repeat(32)] as Set
+        BountyService service = new FixedClockService(new RecordingBuilder(), resolver)
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: STRANGER, bountyUtxo: reference("aa".repeat(32)),
+                    fundingUtxos: [reference("dd".repeat(32))]))
+        }
+        assertTrue(thrown.message.contains("Only the funder"), thrown.message)
     }
 
     @Test

@@ -255,8 +255,30 @@ class WorkBountyServiceTest {
     }
 
     @Test
-    void aCoinThatIsNotOnChainIsRefusedBeforeAnythingIsPutOnTheDocket() {
-        assertThrows(IllegalArgumentException) { service().prepareLock(workLock(fundingUtxos: [reference("e1".repeat(32))])) }
+    void coinsTheWalletOfferedThatAreSpentOrNotOnChainAreLeftOut() {
+        StubResolver resolver = new StubResolver(known: [("e1".repeat(32)): plainUtxo("e1".repeat(32)),
+                                                         ("e3".repeat(32)): plainUtxo("e3".repeat(32))],
+                spent: ["e1".repeat(32)] as Set)
+
+        service(resolver).prepareLock(workLock(fundingUtxos: ["e1", "e2", "e3"].collect { reference(it.repeat(32)) }))
+
+        assertEquals(["e3".repeat(32)], builder.lockFunding*.txHash)
+    }
+
+    @Test
+    void whenNoOfferedCoinIsLiveTheLockDrawsOnTheFunderAddress() {
+        StubResolver resolver = new StubResolver(known: [("e1".repeat(32)): plainUtxo("e1".repeat(32))], spent: ["e1".repeat(32)] as Set)
+
+        service(resolver).prepareLock(workLock(fundingUtxos: [reference("e1".repeat(32))]))
+
+        assertEquals([], builder.lockFunding)
+    }
+
+    @Test
+    void theCoinsAreCheckedBeforeAnythingIsPutOnTheDocket() {
+        StubResolver resolver = new StubResolver(liveCheckFailure: new IllegalStateException("Koios is down"))
+
+        assertThrows(IllegalStateException) { service(resolver).prepareLock(workLock(fundingUtxos: [reference("e1".repeat(32))])) }
 
         assertTrue(docket.registered.isEmpty())
     }
