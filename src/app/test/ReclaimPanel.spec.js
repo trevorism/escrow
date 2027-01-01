@@ -22,7 +22,7 @@ const EXPIRED = bounty({ expired: true, deadline: Date.now() - 1000, lovelace: 2
 const FUNDING = [{ txHash: 'dd'.repeat(32), outputIndex: 1 }]
 const COLLATERAL = [{ txHash: 'ee'.repeat(32), outputIndex: 0 }]
 const CHANGE = 'addr_test1wq3y6ezg0gw5pfwpklx259xrgh35cjfy8r3lutuftyavurs2a0ygf'
-const adapter = { sign: vi.fn(), coins: vi.fn() }
+const adapter = { sign: vi.fn(), coins: vi.fn(), collateral: vi.fn() }
 let market
 
 function mountPanel() {
@@ -39,7 +39,9 @@ beforeEach(() => {
   prepareRefund.mockReset()
   signAndSubmit.mockReset()
   adapter.coins.mockReset()
-  adapter.coins.mockResolvedValue({ funding: FUNDING, collateral: COLLATERAL })
+  adapter.coins.mockResolvedValue(FUNDING)
+  adapter.collateral.mockReset()
+  adapter.collateral.mockResolvedValue(COLLATERAL)
   fetchOpenBounties.mockReset()
   fetchOpenBounties.mockResolvedValue([EXPIRED])
 })
@@ -121,7 +123,7 @@ describe('ReclaimPanel', () => {
   it('says so when the wallet has nothing left to pay the fee with', async () => {
     __auth.isAuthenticated.value = true
     market.connected({ label: 'Lace', address: PAYEE, adapter })
-    adapter.coins.mockResolvedValue({ funding: [], collateral: [] })
+    adapter.coins.mockResolvedValue([])
     const wrapper = mountPanel()
 
     await wrapper.find('.go').trigger('click')

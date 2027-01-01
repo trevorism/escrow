@@ -32,13 +32,18 @@ class BountyTransactionBuilder {
     }
 
     String prepareLock(String networkName, String funderAddress, BigDecimal ada, BountyDatum datum, long validToSlot,
-                       FeeOwed fee = null) {
+                       FeeOwed fee = null, List<Utxo> fundingUtxos = []) {
         Network network = CardanoNetwork.resolve(networkName)
         CardanoNetwork.requireAddressOn("funder", funderAddress, network)
+        BigInteger reward = toLovelace(ada)
         Tx tx = new Tx()
-                .payToContract(contract.scriptAddress(network), Amount.lovelace(toLovelace(ada)), BountyCodec.toPlutusData(datum))
+                .payToContract(contract.scriptAddress(network), Amount.lovelace(reward), BountyCodec.toPlutusData(datum))
         if (fee) {
             tx.payToAddress(fee.address, Amount.lovelace(fee.lovelace))
+        }
+        if (fundingUtxos) {
+            requireCovers(fundingUtxos, reward + (fee ? fee.lovelace : BigInteger.ZERO))
+            tx.collectFrom(fundingUtxos)
         }
         tx.from(funderAddress)
         Transaction unsigned = quickTxBuilder(network).compose(tx).validTo(validToSlot).build()
@@ -101,6 +106,23 @@ class BountyTransactionBuilder {
         Transaction unsigned = building.build()
         requireValidatorAccepts(unsigned, network, [context.bountyUtxo] + context.fundingUtxos + collateral)
         return unsigned.serializeToHex()
+    }
+
+    static void requireCovers(List<Utxo> coins, BigInteger payingOut) {
+        BigInteger held = coins.inject(BigInteger.ZERO) { BigInteger total, Utxo coin -> total + lovelaceHeldBy(coin) }
+        if (held < payingOut) {
+            throw new IllegalArgumentException("The coins offered hold ${toAda(held)} ADA, but this lock pays out " +
+                    "${toAda(payingOut)} ADA before the network fee")
+        }
+    }
+
+    private static BigInteger lovelaceHeldBy(Utxo coin) {
+        Amount lovelace = coin.amount.find { Amount amount -> amount.unit == "lovelace" }
+        return lovelace ? lovelace.quantity : BigInteger.ZERO
+    }
+
+    static String toAda(BigInteger lovelace) {
+        return new BigDecimal(lovelace).movePointLeft(ADA_DECIMALS).stripTrailingZeros().toPlainString()
     }
 
     static List<Utxo> collateralAmong(List<Utxo> candidates) {

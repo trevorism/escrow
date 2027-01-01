@@ -6,6 +6,8 @@ import com.bloxbean.cardano.client.backend.koios.KoiosBackendService
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.common.model.Networks
 import groovy.transform.TypeChecked
+import rest.koios.client.backend.factory.BackendService as KoiosClient
+import rest.koios.client.backend.factory.impl.BackendServiceImpl
 import scalus.cardano.ledger.SlotConfig
 
 import java.util.concurrent.ConcurrentHashMap
@@ -16,6 +18,7 @@ class CardanoNetwork {
     static final Set<String> ENABLED = ["preprod", "preview"] as Set<String>
 
     private static final ConcurrentHashMap<String, BackendService> KOIOS_BACKENDS = new ConcurrentHashMap<>()
+    private static final ConcurrentHashMap<String, KoiosClient> KOIOS_CLIENTS = new ConcurrentHashMap<>()
 
     static Network resolve(String networkName) {
         Network network = known(networkName)
@@ -59,6 +62,10 @@ class CardanoNetwork {
 
     static BackendService koios(Network network) {
         return KOIOS_BACKENDS.computeIfAbsent(koiosUrl(network)) { String url -> new KoiosBackendService(url) }
+    }
+
+    static KoiosClient koiosClient(Network network) {
+        return KOIOS_CLIENTS.computeIfAbsent(koiosUrl(network)) { String url -> new BackendServiceImpl(url) }
     }
 
     static void requireAddressOn(String role, String address, Network network) {

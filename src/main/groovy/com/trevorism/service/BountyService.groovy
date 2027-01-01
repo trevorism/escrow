@@ -32,6 +32,7 @@ import jakarta.inject.Singleton
 @TypeChecked
 class BountyService {
 
+    static final int MAX_WALLET_COINS = 10
     static final int MAX_COLLATERAL_INPUTS = 3
     static final String SIGN_AND_SUBMIT =
             "Sign this CBOR with your wallet and submit it to the network; the service never holds a key"
@@ -120,6 +121,8 @@ class BountyService {
         if (!request.workItem?.trim()) {
             throw new IllegalArgumentException(NAME_A_WORK_ITEM)
         }
+        requireAtMost(MAX_WALLET_COINS, "lock", "funding", request.fundingUtxos)
+        List<Utxo> funding = resolver.unspentAmong(network, "funding", request.fundingUtxos)
         WorkItem item = fundable(request.workItem)
         String feedPolicyId = oracleFeedPolicyFor(request.network, item)
         long openedAt = now()
@@ -133,7 +136,7 @@ class BountyService {
                 openedAt: openedAt)
         ValidityWindow window = ValidityWindow.forLock(network, openedAt)
         FeeOwed fee = feeSchedule.owedFor(request.network, feedPolicyId, BountyTransactionBuilder.toLovelace(request.ada))
-        String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot, fee)
+        String cbor = builder.prepareLock(request.network, request.funderAddress, request.ada, datum, window.toSlot, fee, funding)
         return unsigned(cbor, request.network)
     }
 
@@ -179,11 +182,13 @@ class BountyService {
         Network network = CardanoNetwork.resolve(request.network)
         String refundAddress = request.refundAddress ?: request.funderAddress
         CardanoNetwork.requireAddressOn("refund", refundAddress, network)
-        requireAtMost(UtxoResolver.MAX_FUNDING_INPUTS, "funding", request.fundingUtxos)
-        requireAtMost(MAX_COLLATERAL_INPUTS, "collateral", request.collateralUtxos)
+        requireAtMost(MAX_WALLET_COINS, "refund", "funding", request.fundingUtxos)
+        requireAtMost(MAX_COLLATERAL_INPUTS, "refund", "collateral", request.collateralUtxos)
+        List<Utxo> funding = resolver.unspentAmong(network, "funding", request.fundingUtxos)
+        List<Utxo> collateral = resolver.unspentAmong(network, "collateral", request.collateralUtxos)
         Utxo bountyUtxo = resolver.resolve(network, "bounty", request.bountyUtxo)
         BountyDatum datum = BountyCodec.fromUtxo(bountyUtxo)
-        if (!request.fundingUtxos) {
+        if (!funding) {
             requireFunder(datum, refundAddress)
         }
         ValidityWindow window = ValidityWindow.forRefund(network, now(), datum.deadline)
@@ -192,8 +197,8 @@ class BountyService {
                 bountyUtxo: bountyUtxo,
                 funderKeyHash: datum.funderKeyHash,
                 refundAddress: refundAddress,
-                fundingUtxos: resolver.resolveAll(network, "funding", request.fundingUtxos),
-                collateralUtxos: resolver.resolveAll(network, "collateral", request.collateralUtxos),
+                fundingUtxos: funding,
+                collateralUtxos: collateral,
                 validFromSlot: window.fromSlot,
                 validToSlot: window.toSlot)
         return unsigned(builder.prepareRefund(request.network, context), request.network)
@@ -211,9 +216,9 @@ class BountyService {
         return requested ? resolver.resolveAll(network, "funding", requested) : resolver.selectFunding(network, address)
     }
 
-    private static void requireAtMost(int limit, String role, List<UtxoReference> references) {
+    private static void requireAtMost(int limit, String transaction, String role, List<UtxoReference> references) {
         if (references && references.size() > limit) {
-            throw new IllegalArgumentException("A refund takes at most ${limit} ${role} utxos, not ${references.size()}")
+            throw new IllegalArgumentException("A ${transaction} takes at most ${limit} ${role} utxos, not ${references.size()}")
         }
     }
 

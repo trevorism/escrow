@@ -10,6 +10,7 @@ import WalletConnect from '../components/WalletConnect.vue'
 import BadgeSnippet from '../components/BadgeSnippet.vue'
 
 const DAY = 86_400_000
+const NETWORK_FEE_AND_CHANGE_LOVELACE = 2_000_000
 const REWARDS = [25, 50, 100]
 const DEADLINES = [
   { id: 'week', label: '1 week', days: 7 },
@@ -134,9 +135,17 @@ async function lock() {
   try {
     const funded = item.value
     const choice = DEADLINES.find((option) => option.id === deadlineChoice.value)
+    const needed = totalLovelace.value + NETWORK_FEE_AND_CHANGE_LOVELACE
+    const fundingUtxos = await state.wallet.adapter.coins(needed)
+    if (!fundingUtxos.length) {
+      throw new Error(
+        `This wallet cannot cover the lock: it needs about ${formatAda(needed)} ADA, counting the fee and the network fee. Add ADA to it, then try again.`
+      )
+    }
     const request = {
       network: state.network,
       funderAddress: state.wallet.address,
+      fundingUtxos,
       ada: Number(ada.value),
       deadline: choice.days ? Date.now() + choice.days * DAY : deadline.value,
       workItem: funded.ref

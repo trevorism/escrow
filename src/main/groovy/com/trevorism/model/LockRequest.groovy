@@ -13,6 +13,9 @@ class LockRequest {
     String network
     @Schema(description = "The funder's own wallet address; the only address that can reclaim the bounty")
     String funderAddress
+    @Schema(description = "Coins from the funder's wallet that pay the reward, the fee and the network fee, wherever its " +
+            "addresses hold them; change goes back to funderAddress. Without them the lock spends only what funderAddress holds")
+    List<UtxoReference> fundingUtxos
     @Schema(description = "Reward to lock, in ADA")
     BigDecimal ada
     @Schema(description = "Posix millis after which the funder may reclaim the reward; a resolution observed "

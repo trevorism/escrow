@@ -6,7 +6,12 @@ import com.bloxbean.cardano.client.backend.model.AssetAddress
 import com.bloxbean.cardano.client.api.model.Utxo
 import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.common.model.Networks
+import com.trevorism.model.UtxoReference
 import org.junit.jupiter.api.Test
+import rest.koios.client.backend.api.base.Result as KoiosResult
+import rest.koios.client.backend.api.base.common.UTxO
+import rest.koios.client.backend.api.transactions.TransactionsService
+import rest.koios.client.backend.factory.BackendService as KoiosClient
 
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertSame
@@ -64,6 +69,102 @@ class UtxoResolverTest {
         StubbedResolver resolver = new StubbedResolver()
         resolver.available = available
         return resolver
+    }
+
+    static UtxoReference offered(String hash, int index = 0) {
+        return new UtxoReference(txHash: hash.repeat(32), outputIndex: index)
+    }
+
+    static UTxO indexed(String hash, int index, boolean spent) {
+        UTxO utxo = new UTxO()
+        utxo.txHash = hash.repeat(32)
+        utxo.txIndex = index
+        utxo.isSpent = spent
+        return utxo
+    }
+
+    static KoiosResult<List<UTxO>> answered(List<UTxO> utxos) {
+        return KoiosResult.<List<UTxO>> builder().successful(true).code(200).response("OK").value(utxos).build()
+    }
+
+    static class LiveResolver extends UtxoResolver {
+        Set<String> live = [] as Set
+        Map<String, Utxo> onChain = [:]
+        List<String> lookedUp = []
+        boolean checked = false
+
+        @Override
+        protected Set<String> liveReferences(Network network, List<UtxoReference> references) {
+            checked = true
+            return live
+        }
+
+        @Override
+        Utxo resolve(Network network, String role, UtxoReference reference) {
+            lookedUp << reference.describe()
+            return onChain[reference.txHash]
+        }
+    }
+
+    @Test
+    void onlyCoinsTheIndexerReportsUnspentAreLive() {
+        KoiosResult<List<UTxO>> answer = answered([indexed("aa", 0, true), indexed("bb", 1, false)])
+
+        assertEquals(["bb".repeat(32) + "#1"] as Set, UtxoResolver.liveIn(answer))
+    }
+
+    @Test
+    void anEmptyAnswerMeansNoneOfTheCoinsAreLive() {
+        KoiosResult<List<UTxO>> empty = KoiosResult.<List<UTxO>> builder().successful(false).code(404)
+                .response("Response Body is Empty").build()
+
+        assertEquals([] as Set, UtxoResolver.liveIn(empty))
+    }
+
+    @Test
+    void anIndexerFailureWhileCheckingCoinsIsAFailureRatherThanAnAnswer() {
+        KoiosResult<List<UTxO>> failed = KoiosResult.<List<UTxO>> builder().successful(false).code(500).response("down").build()
+
+        assertThrows(IllegalStateException) { UtxoResolver.liveIn(failed) }
+    }
+
+    @Test
+    void spentAndUnknownCoinsAreLeftOutBeforeAnyIsLookedUp() {
+        LiveResolver resolver = new LiveResolver(live: ["bb".repeat(32) + "#0"] as Set,
+                onChain: [("aa".repeat(32)): ada("aa", 5_000_000L), ("bb".repeat(32)): ada("bb", 7_000_000L)])
+
+        List<Utxo> kept = resolver.unspentAmong(PREPROD, "funding", [offered("aa"), offered("bb"), offered("cc")])
+
+        assertEquals(["bb".repeat(32)], kept*.txHash)
+        assertEquals(["bb".repeat(32) + "#0"], resolver.lookedUp)
+    }
+
+    @Test
+    void noCoinsOfferedAsksTheIndexerNothing() {
+        LiveResolver resolver = new LiveResolver()
+
+        assertEquals([], resolver.unspentAmong(PREPROD, "funding", null))
+        assertEquals([], resolver.unspentAmong(PREPROD, "funding", []))
+        assertTrue(!resolver.checked)
+    }
+
+    @Test
+    void everyOfferedCoinIsCheckedInOneQuestionToTheIndexer() {
+        List<List<String>> asked = []
+        TransactionsService transactions = [getUTxOInfo: { List<String> refs, boolean extended ->
+            asked << refs
+            return answered([indexed("bb", 0, false)])
+        }] as TransactionsService
+        KoiosClient client = [getTransactionsService: { -> transactions }] as KoiosClient
+        UtxoResolver resolver = new UtxoResolver() {
+            @Override
+            protected KoiosClient koiosClient(Network network) {
+                return client
+            }
+        }
+
+        assertEquals(["bb".repeat(32) + "#0"] as Set, resolver.liveReferences(PREPROD, [offered("aa"), offered("bb")]))
+        assertEquals([["aa".repeat(32) + "#0", "bb".repeat(32) + "#0"]], asked)
     }
 
     @Test
