@@ -1,5 +1,7 @@
 package com.trevorism.contract
 
+import com.bloxbean.cardano.client.address.AddressProvider
+import com.bloxbean.cardano.client.address.Credential
 import com.bloxbean.cardano.client.api.ProtocolParamsSupplier
 import com.bloxbean.cardano.client.api.TransactionProcessor
 import com.bloxbean.cardano.client.api.UtxoSupplier
@@ -12,6 +14,7 @@ import com.bloxbean.cardano.client.common.model.Network
 import com.bloxbean.cardano.client.common.model.Networks
 import com.bloxbean.cardano.client.quicktx.QuickTxBuilder
 import com.bloxbean.cardano.client.transaction.spec.Transaction
+import com.bloxbean.cardano.client.transaction.spec.TransactionInput
 import com.bloxbean.cardano.client.util.HexUtil
 import com.trevorism.model.FeeOwed
 import org.junit.jupiter.api.Test
@@ -64,7 +67,7 @@ class BountyTransactionBuilderTest {
             }
         }
 
-        private static ProtocolParamsSupplier protocolParamsSupplier() {
+        static ProtocolParamsSupplier protocolParamsSupplier() {
             ProtocolParams params = new ProtocolParams()
             params.setMinFeeA(44)
             params.setMinFeeB(155381)
@@ -76,12 +79,92 @@ class BountyTransactionBuilderTest {
             return { -> params } as ProtocolParamsSupplier
         }
 
-        private static TransactionProcessor transactionProcessor() {
+        static TransactionProcessor transactionProcessor() {
             return { byte[] cbor -> Result.success("stub") } as TransactionProcessor
         }
     }
 
+    static final String WALLETS_OTHER_ADDRESS = AddressProvider.getEntAddress(
+            Credential.fromKey("32c728d3861e164cab28cb8f006448139c8f1740ffb8e7aa9e5232dc"), Networks.preprod()).toBech32()
+
+    private static Utxo walletCoin(String txHashByte, long lovelace) {
+        return Utxo.builder()
+                .txHash(txHashByte.repeat(32))
+                .outputIndex(1)
+                .address(WALLETS_OTHER_ADDRESS)
+                .amount([Amount.lovelace(BigInteger.valueOf(lovelace))])
+                .build()
+    }
+
+    private static class WalletBuilder extends BountyTransactionBuilder {
+        private final List<Utxo> chain
+
+        WalletBuilder(List<Utxo> chain) {
+            super(new BountyContract())
+            this.chain = chain
+        }
+
+        @Override
+        protected QuickTxBuilder quickTxBuilder(Network network) {
+            List<Utxo> all = chain
+            UtxoSupplier keptAtTheirOwnAddresses = new UtxoSupplier() {
+                @Override
+                List<Utxo> getPage(String address, Integer nrOfItems, Integer page, OrderEnum order) {
+                    return page == 0 ? all.findAll { it.address == address } : []
+                }
+
+                @Override
+                Optional<Utxo> getTxOutput(String txHash, int outputIndex) {
+                    return Optional.ofNullable(all.find { it.txHash == txHash && it.outputIndex == outputIndex })
+                }
+            }
+            return new QuickTxBuilder(keptAtTheirOwnAddresses, StubbedBuilder.protocolParamsSupplier(),
+                    StubbedBuilder.transactionProcessor())
+        }
+    }
+
+    private static Set<String> inputsOf(Transaction transaction) {
+        return transaction.body.inputs.collect { TransactionInput input -> "${input.transactionId}#${input.index}".toString() } as Set
+    }
+
     private final BountyTransactionBuilder builder = new StubbedBuilder()
+
+    @Test
+    void aLockSpendsTheWalletsCoinsEvenWhenTheFunderAddressHoldsNothing() {
+        List<Utxo> coins = [walletCoin("e1", 30_000_000L), walletCoin("e2", 30_000_000L)]
+
+        String cbor = new WalletBuilder(coins).prepareLock("preprod", FUNDER, new BigDecimal("50"), datum(), 100_000L, null, coins)
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+
+        String scriptAddress = new BountyContract().scriptAddress(Networks.preprod())
+        assertEquals(["e1".repeat(32) + "#1", "e2".repeat(32) + "#1"] as Set, inputsOf(transaction))
+        assertEquals(BigInteger.valueOf(50_000_000L), transaction.body.outputs.find { it.address == scriptAddress }.value.coin)
+        assertEquals(BigInteger.valueOf(10_000_000L) - transaction.body.fee,
+                transaction.body.outputs.find { it.address == FUNDER }.value.coin, "the change goes back to the funder")
+    }
+
+    @Test
+    void aLockOwingAFeePaysItOutOfTheWalletsCoins() {
+        List<Utxo> coins = [walletCoin("e1", 60_000_000L)]
+        FeeOwed fee = new FeeOwed(address: PLATFORM, lovelace: BigInteger.valueOf(2_250_000L))
+
+        String cbor = new WalletBuilder(coins).prepareLock("preprod", FUNDER, new BigDecimal("50"), datum(), 100_000L, fee, coins)
+        Transaction transaction = Transaction.deserialize(HexUtil.decodeHexString(cbor))
+
+        assertEquals(["e1".repeat(32) + "#1"] as Set, inputsOf(transaction))
+        assertEquals(BigInteger.valueOf(2_250_000L), transaction.body.outputs.find { it.address == PLATFORM }.value.coin)
+    }
+
+    @Test
+    void coinsThatCannotCoverTheRewardAndFeeAreRefusedBeforeBuilding() {
+        List<Utxo> coins = [walletCoin("e1", 20_000_000L), walletCoin("e2", 30_000_000L)]
+        FeeOwed fee = new FeeOwed(address: PLATFORM, lovelace: BigInteger.valueOf(2_250_000L))
+
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            new WalletBuilder(coins).prepareLock("preprod", FUNDER, new BigDecimal("50"), datum(), 100_000L, fee, coins)
+        }
+        assertTrue(thrown.message.contains("50 ADA") && thrown.message.contains("52.25 ADA"), thrown.message)
+    }
 
     @Test
     void lockTransactionPaysTheScriptAddressWithAnInlineDatum() {

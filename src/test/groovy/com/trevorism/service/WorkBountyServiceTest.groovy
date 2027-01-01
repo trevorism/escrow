@@ -22,6 +22,8 @@ import static com.trevorism.service.BountyServiceTest.StubFeeSchedule
 import static com.trevorism.service.BountyServiceTest.StubResolver
 import static com.trevorism.service.BountyServiceTest.bountyUtxo
 import static com.trevorism.service.BountyServiceTest.datum
+import static com.trevorism.service.BountyServiceTest.plainUtxo
+import static com.trevorism.service.BountyServiceTest.reference
 import static org.junit.jupiter.api.Assertions.assertEquals
 import static org.junit.jupiter.api.Assertions.assertNull
 import static org.junit.jupiter.api.Assertions.assertThrows
@@ -223,6 +225,40 @@ class WorkBountyServiceTest {
         service().prepareLock(workLock(ada: 5000.0))
 
         assertEquals("work:${ITEM_ID}".toString(), builder.locked.feedName)
+    }
+
+    @Test
+    void aLockSpendsTheCoinsTheWalletOffers() {
+        StubResolver resolver = new StubResolver(known: [("e1".repeat(32)): plainUtxo("e1".repeat(32)),
+                                                         ("e2".repeat(32)): plainUtxo("e2".repeat(32))])
+
+        service(resolver).prepareLock(workLock(fundingUtxos: [reference("e1".repeat(32)), reference("e2".repeat(32))]))
+
+        assertEquals(["e1".repeat(32), "e2".repeat(32)], builder.lockFunding*.txHash)
+    }
+
+    @Test
+    void aLockWithoutCoinsLeavesTheBuilderToDrawOnTheFunderAddress() {
+        service().prepareLock(workLock())
+
+        assertEquals([], builder.lockFunding)
+    }
+
+    @Test
+    void tooManyCoinsForALockAreRefusedBeforeAnythingIsPutOnTheDocket() {
+        IllegalArgumentException thrown = assertThrows(IllegalArgumentException) {
+            service().prepareLock(workLock(fundingUtxos: (1..11).collect { reference(Integer.toHexString(it).padLeft(64, '0')) }))
+        }
+
+        assertTrue(thrown.message.contains("A lock takes at most 10 funding"), thrown.message)
+        assertTrue(docket.registered.isEmpty())
+    }
+
+    @Test
+    void aCoinThatIsNotOnChainIsRefusedBeforeAnythingIsPutOnTheDocket() {
+        assertThrows(IllegalArgumentException) { service().prepareLock(workLock(fundingUtxos: [reference("e1".repeat(32))])) }
+
+        assertTrue(docket.registered.isEmpty())
     }
 
     @Test

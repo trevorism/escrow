@@ -19,6 +19,10 @@ issue at `#/fund`, which needs a Trevorism login and a CIP-30 wallet. A solver o
 `#/bounty/<transaction>`, which writes the lines to paste into their pull request and asks the oracle to check
 on demand; they need neither. A funder takes an expired bounty back from the same page.
 
+Locks and reclaims spend coins from anywhere in the connected wallet, not only its change address. The board
+offers the largest coins first, up to 10, through `fundingUtxos`, and the change returns to the change address.
+A lock request without `fundingUtxos` spends only what `funderAddress` holds.
+
 A link to `#/fund?issue=<GitHub issue URL>&ada=<reward>&within=week|fortnight|month|quarter` opens the form
 filled in.
 

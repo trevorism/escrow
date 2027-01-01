@@ -92,6 +92,7 @@ class BountyServiceTest {
         BountyDatum locked
         long lockValidTo
         FeeOwed lockFee
+        List<Utxo> lockFunding
 
         RecordingBuilder() {
             super(CONTRACT)
@@ -99,10 +100,11 @@ class BountyServiceTest {
 
         @Override
         String prepareLock(String network, String funderAddress, BigDecimal ada, BountyDatum datum, long validToSlot,
-                           FeeOwed fee) {
+                           FeeOwed fee, List<Utxo> fundingUtxos) {
             this.locked = datum
             this.lockValidTo = validToSlot
             this.lockFee = fee
+            this.lockFunding = fundingUtxos
             return "lockcbor"
         }
 
@@ -409,9 +411,9 @@ class BountyServiceTest {
 
         IllegalArgumentException funding = assertThrows(IllegalArgumentException) {
             service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: FUNDER, bountyUtxo: reference("aa".repeat(32)),
-                    fundingUtxos: (1..6).collect { reference(Integer.toHexString(it).repeat(64)) }))
+                    fundingUtxos: (1..11).collect { reference(Integer.toHexString(it).padLeft(64, '0')) }))
         }
-        assertTrue(funding.message.contains("at most 5 funding"), funding.message)
+        assertTrue(funding.message.contains("A refund takes at most 10 funding"), funding.message)
         IllegalArgumentException collateral = assertThrows(IllegalArgumentException) {
             service.prepareRefund(new RefundRequest(network: "preprod", refundAddress: FUNDER, bountyUtxo: reference("aa".repeat(32)),
                     fundingUtxos: [reference("dd".repeat(32))],

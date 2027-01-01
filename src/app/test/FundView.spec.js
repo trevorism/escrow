@@ -29,7 +29,8 @@ const TERMS = {
   maxBountyLovelace: 1_000_000_000
 }
 const WalletConnect = { name: 'WalletConnect', template: '<div class="picker"><slot /></div>' }
-const adapter = { sign: vi.fn() }
+const adapter = { sign: vi.fn(), coins: vi.fn() }
+const WALLET_COINS = [{ txHash: 'e1'.repeat(32), outputIndex: 0 }, { txHash: 'e2'.repeat(32), outputIndex: 3 }]
 
 let market
 let writeText
@@ -67,6 +68,8 @@ async function readyToLock(history) {
   market.connected({ label: 'Lace', address: PAYEE, adapter })
   prepareLock.mockResolvedValue({ cborHex: '84a4' })
   signAndSubmit.mockResolvedValue({ accepted: true, transactionId: 'lock-tx' })
+  adapter.coins.mockReset()
+  adapter.coins.mockResolvedValue(WALLET_COINS)
   const mounted = await openFund('/fund', history)
   await enterIssue(mounted.wrapper)
   return mounted
@@ -320,9 +323,11 @@ describe('FundView', () => {
       await wrapper.find('.go').trigger('click')
       await flushPromises()
 
+      expect(adapter.coins).toHaveBeenCalledWith(54_250_000)
       expect(prepareLock).toHaveBeenCalledWith({
         network: 'preprod',
         funderAddress: PAYEE,
+        fundingUtxos: WALLET_COINS,
         ada: 50,
         deadline: NOW + 30 * DAY,
         workItem: 'github:trevorism/attest#42'
@@ -338,6 +343,19 @@ describe('FundView', () => {
         deadline: NOW + 30 * DAY,
         workItem: ITEM
       })
+    })
+
+    it('says so when the wallet cannot cover the reward, the fee and the network fee', async () => {
+      const { wrapper } = await readyToLock()
+      adapter.coins.mockResolvedValue([])
+
+      await wrapper.find('.go').trigger('click')
+      await flushPromises()
+
+      expect(prepareLock).not.toHaveBeenCalled()
+      expect(wrapper.find('.problem').text()).toBe(
+        'This wallet cannot cover the lock: it needs about 54.25 ADA, counting the fee and the network fee. Add ADA to it, then try again.'
+      )
     })
 
     it('copies the link to share', async () => {
